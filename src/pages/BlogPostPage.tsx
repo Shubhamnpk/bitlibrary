@@ -10,7 +10,15 @@ import Seo from '@/components/Seo';
 import BookSuggestionCard from '@/components/BookSuggestionCard';
 import BlogTableOfContents from '@/components/BlogTableOfContents';
 import { createBreadcrumbSchema, createFaqSchema, toAbsoluteUrl, truncate } from '@/lib/seo';
+import { linkifyBlogBooks } from '@/lib/blogBookLinks';
 import blogPosts from '@/content/blog.json';
+
+const extractText = (node: React.ReactNode): string => {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join('');
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) return extractText(node.props.children);
+  return '';
+};
 
 const parseToc = (content: string) => {
   const headingRegex = /^(#{2,4})\s+(.+)$/gm;
@@ -40,6 +48,10 @@ const BlogPostPage: React.FC = () => {
   const [copied, setCopied] = React.useState(false);
   const [tocOpen, setTocOpen] = React.useState(false);
   const tocItems = post ? parseToc(post.content) : [];
+  const linkedContent = React.useMemo(
+    () => (post ? linkifyBlogBooks(post.content, post.suggestedBooks || []) : ''),
+    [post],
+  );
 
   const handleShare = async () => {
     const url = `${window.location.origin}/blog/${post?.slug}`;
@@ -82,13 +94,16 @@ const BlogPostPage: React.FC = () => {
   const createHeading = (level: number): any => {
     const HeadingTag = `h${level}` as 'h1' | 'h2' | 'h3' | 'h4';
     return (props: Record<string, unknown>) => {
-      const content = props.children;
-      const text = typeof content === 'string' ? content : '';
+      const content = props.children as React.ReactNode;
+      const rest = { ...props };
+      delete rest.children;
+      delete rest.node;
+      const text = extractText(content);
       const id = text
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '');
-      return <HeadingTag id={id} {...props}>{content as React.ReactNode}</HeadingTag>;
+      return <HeadingTag id={id} {...rest}>{content}</HeadingTag>;
     };
   };
 
@@ -171,6 +186,7 @@ const BlogPostPage: React.FC = () => {
                   src={post.heroImage}
                   alt={post.title}
                   className="absolute inset-0 w-full h-full object-cover opacity-50"
+                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-bit-bg via-bit-bg/40 to-transparent" />
               </div>
@@ -183,6 +199,12 @@ const BlogPostPage: React.FC = () => {
               <span className="flex items-center gap-1"><Clock size={11} />{post.readingTime}</span>
               <span className="text-bit-muted/30">/</span>
               <span className="flex items-center gap-1"><BookOpen size={11} />{post.author}</span>
+              {post.suggestedBooks && post.suggestedBooks.length > 0 && (
+                <>
+                  <span className="text-bit-muted/30">/</span>
+                  <span className="flex items-center gap-1"><Sparkles size={11} />{post.suggestedBooks.length} linked books</span>
+                </>
+              )}
             </div>
 
             {/* Title */}
@@ -224,7 +246,7 @@ const BlogPostPage: React.FC = () => {
                   },
                 }}
               >
-                {post.content}
+                {linkedContent}
               </ReactMarkdown>
             </div>
 
@@ -238,6 +260,7 @@ const BlogPostPage: React.FC = () => {
                   <div>
                     <p className="text-[10px] font-mono uppercase tracking-widest text-bit-accent font-bold">Related books on BitLibrary</p>
                     <h2 className="text-xl font-display font-bold text-bit-text">Books mentioned in this guide</h2>
+                    <p className="mt-1 text-xs text-bit-muted/80">Tip: highlighted titles in the guide open their book pages too.</p>
                   </div>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">

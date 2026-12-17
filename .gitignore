@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Local session context for the AI assistant
+CONTEXT.md
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

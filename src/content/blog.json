@@ -27,10 +27,10 @@
     "author": "BitLibrary Team",
     "readingTime": "5 min read",
     "suggestedBooks": [
-      { "id": "cehrd-class1-nepali", "title": "Nepali Class 1", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" },
-      { "id": "cehrd-class1-english", "title": "English Class 1", "author": "CDC Nepal", "category": "English", "coverUrl": "" },
-      { "id": "cehrd-class1-mathematics", "title": "Mathematics Class 1", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "" },
-      { "id": "cehrd-class1-hamro-serofero", "title": "Hamro Serofero Class 1", "author": "CDC Nepal", "category": "Environmental Education", "coverUrl": "" }
+      { "id": "yobook-cehrd-learning-g1-nepali-44", "title": "Nepali Class 1", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2024/09/19/मर_नपल__ककष_१.jpg" },
+      { "id": "yobook-cehrd-learning-g1-english-42", "title": "English Class 1", "author": "CDC Nepal", "category": "English", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2020/04/22/Grade-1_My_English.jpg" },
+      { "id": "yobook-cehrd-learning-g1-mathematics-40", "title": "Mathematics Class 1", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2024/03/12/MathematicsGr1.jpg" },
+      { "id": "yobook-cehrd-learning-g1-hamro-serofero-46", "title": "Hamro Serofero Class 1", "author": "CDC Nepal", "category": "Environmental Education", "coverUrl": "/assets/book-cover-placeholder.svg" }
     ]
   },
   {
@@ -44,11 +44,11 @@
     "author": "BitLibrary Team",
     "readingTime": "5 min read",
     "suggestedBooks": [
-      { "id": "cehrd-class4-nepali", "title": "Nepali Class 4", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" },
-      { "id": "cehrd-class4-english", "title": "English Class 4", "author": "CDC Nepal", "category": "English", "coverUrl": "" },
-      { "id": "cehrd-class5-mathematics", "title": "Mathematics Class 5", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "" },
-      { "id": "cehrd-class5-science", "title": "Science Class 5", "author": "CDC Nepal", "category": "Science", "coverUrl": "" },
-      { "id": "cehrd-class5-social", "title": "Social Studies Class 5", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "" }
+      { "id": "yobook-cehrd-learning-g4-nepali-73", "title": "Nepali Class 4", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2022/05/25/नपल__ककष_४.jpg" },
+      { "id": "yobook-cehrd-learning-g4-english-71", "title": "English Class 4", "author": "CDC Nepal", "category": "English", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2022/05/24/My_English__Grade_4.jpg" },
+      { "id": "yobook-cehrd-learning-g5-mathematics-86", "title": "Mathematics Class 5", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2024/03/12/Mathematics_Grade_5.jpg" },
+      { "id": "yobook-cehrd-learning-g5-science-79", "title": "Science Class 5", "author": "CDC Nepal", "category": "Science", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/12/वजञन_तथ_परवध_ककष_५.jpg" },
+      { "id": "yobook-cehrd-learning-g5-social-studies-77", "title": "Social Studies Class 5", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/12/समजक_अधययन_तथ_मनव_मलय_शकष_ककष_५.jpg" }
     ]
   },
   {
@@ -62,11 +62,11 @@
     "author": "BitLibrary Team",
     "readingTime": "6 min read",
     "suggestedBooks": [
-      { "id": "cehrd-class6-nepali", "title": "Nepali Class 6", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" },
-      { "id": "cehrd-class6-science", "title": "Science Class 6", "author": "CDC Nepal", "category": "Science", "coverUrl": "" },
-      { "id": "cehrd-class7-mathematics", "title": "Mathematics Class 7", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "" },
-      { "id": "cehrd-class8-english", "title": "English Class 8", "author": "CDC Nepal", "category": "English", "coverUrl": "" },
-      { "id": "cehrd-class8-social", "title": "Social Studies Class 8", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "" }
+      { "id": "yobook-cehrd-learning-g6-nepali-97", "title": "Nepali Class 6", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2021/06/25/नपल__ककष_६.jpg" },
+      { "id": "yobook-cehrd-learning-g6-science-84", "title": "Science Class 6", "author": "CDC Nepal", "category": "Science", "coverUrl": "/assets/book-cover-placeholder.svg" },
+      { "id": "yobook-cehrd-learning-g7-mathematics-111", "title": "Mathematics Class 7", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2022/05/25/गणत_ककष__७.jpg" },
+      { "id": "yobook-cehrd-learning-g8-english-117", "title": "English Class 8", "author": "CDC Nepal", "category": "English", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/27/CDC2023_EnglishGrade8.png" },
+      { "id": "yobook-cehrd-learning-g8-social-studies-119", "title": "Social Studies Class 8", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/25/CDC2080BS_SocialStudiesAndHumanValues.png" }
     ]
   },
   {
@@ -80,11 +80,11 @@
     "author": "BitLibrary Team",
     "readingTime": "6 min read",
     "suggestedBooks": [
-      { "id": "cehrd-class10-mathematics", "title": "Mathematics Class 10", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "" },
-      { "id": "cehrd-class9-science", "title": "Science Class 9", "author": "CDC Nepal", "category": "Science", "coverUrl": "" },
-      { "id": "cehrd-class9-english", "title": "English Class 9", "author": "CDC Nepal", "category": "English", "coverUrl": "" },
-      { "id": "cehrd-class10-nepali", "title": "Nepali Class 10", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" },
-      { "id": "cehrd-class9-social", "title": "Social Studies Class 9", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "" }
+      { "id": "yobook-cehrd-learning-g10-mathematics-142", "title": "Mathematics Class 10", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/07/24/Mathematics__Grade_10.jpg" },
+      { "id": "yobook-cehrd-learning-g9-science-129", "title": "Science Class 9", "author": "CDC Nepal", "category": "Science", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2022/05/27/Gr9_Science_and_Technology.jpg" },
+      { "id": "yobook-cehrd-learning-g9-english-125", "title": "English Class 9", "author": "CDC Nepal", "category": "English", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2022/05/26/English__Grade_9.jpg" },
+      { "id": "yobook-cehrd-learning-g10-nepali-139", "title": "Nepali Class 10", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/20/CDC2080BS_NepaliGrade10.png" },
+      { "id": "yobook-pus-c090e32d-3698-406a-b5c6-1eff0b38c14c", "title": "Social Studies Class 9", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2022/05/26/समजक_अधययन_ककष_९.jpg" }
     ]
   },
   {
@@ -98,11 +98,11 @@
     "author": "BitLibrary Team",
     "readingTime": "6 min read",
     "suggestedBooks": [
-      { "id": "cehrd-class11-english", "title": "English Class 11", "author": "CDC Nepal", "category": "English", "coverUrl": "" },
-      { "id": "cehrd-class12-nepali", "title": "Nepali Class 12", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" },
-      { "id": "cehrd-class11-physics", "title": "Physics Class 11", "author": "CDC Nepal", "category": "Science", "coverUrl": "" },
-      { "id": "cehrd-class12-biology", "title": "Biology Class 12", "author": "CDC Nepal", "category": "Science", "coverUrl": "" },
-      { "id": "cehrd-class11-mathematics", "title": "Mathematics Class 11", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "" }
+      { "id": "yobook-cehrd-learning-g11-english-151", "title": "English Class 11", "author": "CDC Nepal", "category": "English", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2020/09/15/English__Grade_11.jpg" },
+      { "id": "yobook-cehrd-learning-g12-nepali-152", "title": "Nepali Class 12", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "/assets/book-cover-placeholder.svg" },
+      { "id": "yobook-pus-9d87deea-4632-4e2e-b436-b5ca673026a0", "title": "Physics Class 11", "author": "CDC Nepal", "category": "Science", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2022/05/10/Physics__Grade_11_Model_Question.jpg" },
+      { "id": "yobook-pus-4d74291c-5414-4683-9e30-e0ce9493c1db", "title": "Biology Class 12", "author": "CDC Nepal", "category": "Science", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/09/06/Biology__Grade_12_Model_Question.jpg" },
+      { "id": "yobook-pus-62df7912-1af1-4057-b162-80897e8384d7", "title": "Mathematics Class 11", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2019/04/24/Everything_Maths_Grade_11_Mathematics.jpg" }
     ]
   },
   {
@@ -116,10 +116,10 @@
     "author": "BitLibrary Team",
     "readingTime": "5 min read",
     "suggestedBooks": [
-      { "id": "cehrd-class10-nepali", "title": "Nepali Class 10", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" },
-      { "id": "cehrd-class8-nepali", "title": "Nepali Class 8", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" },
-      { "id": "cehrd-class12-nepali", "title": "Nepali Class 12", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" },
-      { "id": "cehrd-class3-nepali", "title": "Nepali Class 3", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" }
+      { "id": "yobook-cehrd-learning-g10-nepali-139", "title": "Nepali Class 10", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/20/CDC2080BS_NepaliGrade10.png" },
+      { "id": "yobook-cehrd-learning-g8-nepali-120", "title": "Nepali Class 8", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/25/CDC2080BS_NepaliGrade8.png" },
+      { "id": "yobook-cehrd-learning-g12-nepali-152", "title": "Nepali Class 12", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "/assets/book-cover-placeholder.svg" },
+      { "id": "yobook-cehrd-learning-g3-nepali-65", "title": "Nepali Class 3", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2021/08/13/मर_नपल_ककष_३.jpg" }
     ]
   },
   {
@@ -133,9 +133,9 @@
     "author": "BitLibrary Team",
     "readingTime": "5 min read",
     "suggestedBooks": [
-      { "id": "cehrd-class10-english", "title": "English Class 10", "author": "CDC Nepal", "category": "English", "coverUrl": "" },
-      { "id": "cehrd-class6-english", "title": "English Class 6", "author": "CDC Nepal", "category": "English", "coverUrl": "" },
-      { "id": "cehrd-class12-english", "title": "English Class 12", "author": "CDC Nepal", "category": "English", "coverUrl": "" },
+      { "id": "yobook-cehrd-learning-g10-english-144", "title": "English Class 10", "author": "CDC Nepal", "category": "English", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/21/EnglishGrade10.png" },
+      { "id": "yobook-cehrd-learning-g6-english-88", "title": "English Class 6", "author": "CDC Nepal", "category": "English", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2021/06/25/English__Grade_6.jpg" },
+      { "id": "yobook-cehrd-learning-g12-english-231", "title": "English Class 12", "author": "CDC Nepal", "category": "English", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2022/09/01/English_Grade_Twelve_Compulsory.jpg" },
       { "id": "gutenberg-1342", "title": "Pride and Prejudice", "author": "Jane Austen", "category": "Literature", "coverUrl": "https://www.gutenberg.org/cache/epub/1342/pg1342.cover.medium.jpg" }
     ]
   },
@@ -150,10 +150,10 @@
     "author": "BitLibrary Team",
     "readingTime": "5 min read",
     "suggestedBooks": [
-      { "id": "cehrd-class10-mathematics", "title": "Mathematics Class 10", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "" },
-      { "id": "cehrd-class7-mathematics", "title": "Mathematics Class 7", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "" },
-      { "id": "cehrd-class5-mathematics", "title": "Mathematics Class 5", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "" },
-      { "id": "cehrd-class11-mathematics", "title": "Mathematics Class 11", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "" }
+      { "id": "yobook-cehrd-learning-g10-mathematics-142", "title": "Mathematics Class 10", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/07/24/Mathematics__Grade_10.jpg" },
+      { "id": "yobook-cehrd-learning-g7-mathematics-111", "title": "Mathematics Class 7", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2022/05/25/गणत_ककष__७.jpg" },
+      { "id": "yobook-cehrd-learning-g5-mathematics-86", "title": "Mathematics Class 5", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2024/03/12/Mathematics_Grade_5.jpg" },
+      { "id": "yobook-pus-62df7912-1af1-4057-b162-80897e8384d7", "title": "Mathematics Class 11", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2019/04/24/Everything_Maths_Grade_11_Mathematics.jpg" }
     ]
   },
   {
@@ -167,10 +167,10 @@
     "author": "BitLibrary Team",
     "readingTime": "5 min read",
     "suggestedBooks": [
-      { "id": "cehrd-class10-science", "title": "Science Class 10", "author": "CDC Nepal", "category": "Science", "coverUrl": "" },
-      { "id": "cehrd-class9-science", "title": "Science Class 9", "author": "CDC Nepal", "category": "Science", "coverUrl": "" },
-      { "id": "cehrd-class11-physics", "title": "Physics Class 11", "author": "CDC Nepal", "category": "Science", "coverUrl": "" },
-      { "id": "cehrd-class12-biology", "title": "Biology Class 12", "author": "CDC Nepal", "category": "Science", "coverUrl": "" },
+      { "id": "yobook-cehrd-learning-g10-science-134", "title": "Science Class 10", "author": "CDC Nepal", "category": "Science", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/21/वजञन__ककष_१०.jpg" },
+      { "id": "yobook-cehrd-learning-g9-science-129", "title": "Science Class 9", "author": "CDC Nepal", "category": "Science", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2022/05/27/Gr9_Science_and_Technology.jpg" },
+      { "id": "yobook-pus-9d87deea-4632-4e2e-b436-b5ca673026a0", "title": "Physics Class 11", "author": "CDC Nepal", "category": "Science", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2022/05/10/Physics__Grade_11_Model_Question.jpg" },
+      { "id": "yobook-pus-4d74291c-5414-4683-9e30-e0ce9493c1db", "title": "Biology Class 12", "author": "CDC Nepal", "category": "Science", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/09/06/Biology__Grade_12_Model_Question.jpg" },
       { "id": "gutenberg-1228", "title": "On the Origin of Species", "author": "Charles Darwin", "category": "Science", "coverUrl": "https://www.gutenberg.org/cache/epub/1228/pg1228.cover.medium.jpg" }
     ]
   },
@@ -185,10 +185,10 @@
     "author": "BitLibrary Team",
     "readingTime": "5 min read",
     "suggestedBooks": [
-      { "id": "cehrd-class10-social", "title": "Social Studies Class 10", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "" },
-      { "id": "cehrd-class8-social", "title": "Social Studies Class 8", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "" },
-      { "id": "cehrd-class5-social", "title": "Social Studies Class 5", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "" },
-      { "id": "cehrd-class12-social", "title": "Social Studies Class 12", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "" },
+      { "id": "yobook-cehrd-learning-g10-social-studies-131", "title": "Social Studies Class 10", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/21/समजक_अधययन__ककष_१०.jpg" },
+      { "id": "yobook-cehrd-learning-g8-social-studies-119", "title": "Social Studies Class 8", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/25/CDC2080BS_SocialStudiesAndHumanValues.png" },
+      { "id": "yobook-cehrd-learning-g5-social-studies-77", "title": "Social Studies Class 5", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/12/समजक_अधययन_तथ_मनव_मलय_शकष_ककष_५.jpg" },
+      { "id": "yobook-cehrd-learning-g12-social-studies-150", "title": "Social Studies Class 12", "author": "CDC Nepal", "category": "Social Studies", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2021/10/26/समजक_अधययन_तथ_जवनपयग_शकष__ककष_१२.jpg" },
       { "id": "gutenberg-1497", "title": "The Republic", "author": "Plato", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/1497/pg1497.cover.medium.jpg" }
     ]
   },
@@ -203,10 +203,10 @@
     "author": "BitLibrary Team",
     "readingTime": "5 min read",
     "suggestedBooks": [
-      { "id": "cehrd-teacher-guide-english-6", "title": "English Teacher's Guide Class 6", "author": "CDC Nepal", "category": "Teacher Guide", "coverUrl": "" },
-      { "id": "cehrd-teacher-guide-math-7", "title": "Mathematics Teacher's Guide Class 7", "author": "CDC Nepal", "category": "Teacher Guide", "coverUrl": "" },
-      { "id": "cehrd-class8-science", "title": "Science Class 8", "author": "CDC Nepal", "category": "Science", "coverUrl": "" },
-      { "id": "cehrd-class5-nepali", "title": "Nepali Class 5", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" }
+      { "id": "yobook-pus-fbc3cf79-eeb6-4e5d-8cfa-d1890cd91f18", "title": "English Teacher's Guide Class 6", "author": "CDC Nepal", "category": "Teacher Guide", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/09/06/Gr6English.png" },
+      { "id": "yobook-pus-e6254db8-7e4f-4761-b757-9d8229b0192b", "title": "Mathematics Teacher's Guide Class 7", "author": "CDC Nepal", "category": "Teacher Guide", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/11/03/Add_a_heading_1.png" },
+      { "id": "yobook-pus-8b748b68-393a-46ae-844b-f1af7a502b3d", "title": "Science Class 8", "author": "CDC Nepal", "category": "Science", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/05/31/ScienceAndTechnologyGr8.png" },
+      { "id": "yobook-cehrd-learning-g5-nepali-93", "title": "Nepali Class 5", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/12/नपल_ककष_५.jpg" }
     ]
   },
   {
@@ -220,11 +220,11 @@
     "author": "BitLibrary Team",
     "readingTime": "5 min read",
     "suggestedBooks": [
-      { "id": "cehrd-question-paper-see-2080", "title": "SEE Question Paper 2080", "author": "NEB Nepal", "category": "Exam Paper", "coverUrl": "" },
-      { "id": "cehrd-class10-mathematics", "title": "Mathematics Class 10", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "" },
-      { "id": "cehrd-class10-science", "title": "Science Class 10", "author": "CDC Nepal", "category": "Science", "coverUrl": "" },
-      { "id": "cehrd-class10-nepali", "title": "Nepali Class 10", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" },
-      { "id": "cehrd-class12-english", "title": "English Class 12", "author": "CDC Nepal", "category": "English", "coverUrl": "" }
+      { "id": "yobook-pus-c38b80c3-d12e-48f7-ab9f-941c704f44c3", "title": "SEE Question Paper 2080", "author": "NEB Nepal", "category": "Exam Paper", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2024/03/08/Compulsory_English__SEE_Model_Questions_2080.jpg" },
+      { "id": "yobook-cehrd-learning-g10-mathematics-142", "title": "Mathematics Class 10", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/07/24/Mathematics__Grade_10.jpg" },
+      { "id": "yobook-cehrd-learning-g10-science-134", "title": "Science Class 10", "author": "CDC Nepal", "category": "Science", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/21/वजञन__ककष_१०.jpg" },
+      { "id": "yobook-cehrd-learning-g10-nepali-139", "title": "Nepali Class 10", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/20/CDC2080BS_NepaliGrade10.png" },
+      { "id": "yobook-cehrd-learning-g12-english-231", "title": "English Class 12", "author": "CDC Nepal", "category": "English", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2022/09/01/English_Grade_Twelve_Compulsory.jpg" }
     ]
   },
   {
@@ -232,7 +232,7 @@
     "title": "50 Must-Read Public Domain Books for Every Student | BitLibrary Blog",
     "description": "Discover 50 essential public domain books every student should read for free. Classics in literature, philosophy, and science available online without any cost.",
     "heroImage": "https://images.unsplash.com/photo-1497633762265-9d179a990aa6?q=80&w=1200&auto=format&fit=crop",
-    "content": "## Why Read Public Domain Books?\n\nPublic domain books are free, legally shareable, and contain some of the greatest works of human civilization. Here are **50 must-read public domain books** organized by category.\n\n## Classic Novels (20 Books)\n\n| Title | Author | Gutenberg ID |\n|-------|--------|-------------|\n| Pride and Prejudice | Jane Austen | gutenberg-1342 |\n| Moby Dick | Herman Melville | gutenberg-2701 |\n| Great Expectations | Charles Dickens | gutenberg-1400 |\n| Wuthering Heights | Emily Bronte | gutenberg-768 |\n| Frankenstein | Mary Shelley | gutenberg-84 |\n| Sherlock Holmes | Arthur Conan Doyle | gutenberg-1661 |\n| Dracula | Bram Stoker | gutenberg-345 |\n| Picture of Dorian Gray | Oscar Wilde | gutenberg-174 |\n| Crime and Punishment | Fyodor Dostoevsky | gutenberg-2554 |\n| War and Peace | Leo Tolstoy | gutenberg-2600 |\n| Scarlet Letter | Nathaniel Hawthorne | gutenberg-203 |\n| Tom Sawyer | Mark Twain | gutenberg-74 |\n| Alice in Wonderland | Lewis Carroll | gutenberg-11 |\n| Little Women | Louisa May Alcott | gutenberg-471 |\n| Call of the Wild | Jack London | gutenberg-215 |\n| A Tale of Two Cities | Charles Dickens | gutenberg-98 |\n| Emma | Jane Austen | gutenberg-158 |\n| Brothers Karamazov | Fyodor Dostoevsky | gutenberg-2800 |\n| Middlemarch | George Eliot | gutenberg-145 |\n| The Time Machine | H.G. Wells | gutenberg-1998 |\n\n## Philosophy (10 Books)\n\n- **The Republic** by Plato\n- **Meditations** by Marcus Aurelius\n- **The Prince** by Niccolo Machiavelli\n- **Beyond Good and Evil** by Friedrich Nietzsche\n- **Critique of Pure Reason** by Immanuel Kant\n- **The Communist Manifesto** by Karl Marx\n- **Nicomachean Ethics** by Aristotle\n- **The Social Contract** by Jean-Jacques Rousseau\n- **Leviathan** by Thomas Hobbes\n- **Thus Spoke Zarathustra** by Friedrich Nietzsche\n\n## Science (8 Books)\n\n- **On the Origin of Species** — Charles Darwin\n- **Principia Mathematica** — Isaac Newton\n- **The Descent of Man** — Charles Darwin\n- **Relativity** — Albert Einstein (early works)\n- **Micrographia** — Robert Hooke\n\n## Poetry and Drama (7 Books)\n\n- **Complete Works of Shakespeare** — gutenberg-100\n- **Paradise Lost** — John Milton, gutenberg-1260\n- **Leaves of Grass** — Walt Whitman, gutenberg-3207\n- **The Divine Comedy** — Dante, gutenberg-135\n- **The Iliad** — Homer, gutenberg-2833\n- **The Raven** — Edgar Allan Poe, gutenberg-1184\n- **Faust** — Goethe, gutenberg-2770\n\n## Children's Classics (5 Books)\n\n- **The Wonderful Wizard of Oz** by L. Frank Baum\n- **Peter Pan** by J.M. Barrie\n- **The Jungle Book** by Rudyard Kipling\n- **Pinocchio** by Carlo Collodi\n- **Black Beauty** by Anna Sewell\n\n> All 50 books are available for free on BitLibrary. Start reading today!",
+    "content": "## Why Read Public Domain Books?\n\nPublic domain books are free, legally shareable, and contain some of the greatest works of human civilization. Here are **50 must-read public domain books** organized by category.\n\n## Classic Novels (20 Books)\n\n| Title | Author | Gutenberg ID |\n|-------|--------|-------------|\n| Pride and Prejudice | Jane Austen | gutenberg-1342 |\n| Moby Dick | Herman Melville | gutenberg-2701 |\n| Great Expectations | Charles Dickens | gutenberg-1400 |\n| Wuthering Heights | Emily Bronte | gutenberg-768 |\n| Frankenstein | Mary Shelley | gutenberg-84 |\n| Sherlock Holmes | Arthur Conan Doyle | gutenberg-1661 |\n| Dracula | Bram Stoker | gutenberg-345 |\n| Picture of Dorian Gray | Oscar Wilde | gutenberg-174 |\n| Crime and Punishment | Fyodor Dostoevsky | gutenberg-2554 |\n| War and Peace | Leo Tolstoy | gutenberg-2600 |\n| Scarlet Letter | Nathaniel Hawthorne | gutenberg-33 |\n| Tom Sawyer | Mark Twain | gutenberg-74 |\n| Alice in Wonderland | Lewis Carroll | gutenberg-11 |\n| Little Women | Louisa May Alcott | gutenberg-514 |\n| Call of the Wild | Jack London | gutenberg-215 |\n| A Tale of Two Cities | Charles Dickens | gutenberg-98 |\n| Emma | Jane Austen | gutenberg-158 |\n| Brothers Karamazov | Fyodor Dostoevsky | gutenberg-28054 |\n| Middlemarch | George Eliot | gutenberg-145 |\n| The Time Machine | H.G. Wells | gutenberg-35 |\n\n## Philosophy (10 Books)\n\n- **The Republic** by Plato\n- **Meditations** by Marcus Aurelius\n- **The Prince** by Niccolo Machiavelli\n- **Beyond Good and Evil** by Friedrich Nietzsche\n- **Critique of Pure Reason** by Immanuel Kant\n- **The Communist Manifesto** by Karl Marx\n- **Nicomachean Ethics** by Aristotle\n- **The Social Contract** by Jean-Jacques Rousseau\n- **Leviathan** by Thomas Hobbes\n- **Thus Spoke Zarathustra** by Friedrich Nietzsche\n\n## Science (8 Books)\n\n- **On the Origin of Species** — Charles Darwin\n- **Principia Mathematica** — Isaac Newton\n- **The Descent of Man** — Charles Darwin\n- **Relativity** — Albert Einstein (early works)\n- **Micrographia** — Robert Hooke\n\n## Poetry and Drama (7 Books)\n\n- **Complete Works of Shakespeare** — gutenberg-100\n- **Paradise Lost** — John Milton, gutenberg-20\n- **Leaves of Grass** — Walt Whitman, gutenberg-1322\n- **The Divine Comedy** — Dante, gutenberg-1004\n- **The Iliad** — Homer, gutenberg-6130\n- **The Raven** — Edgar Allan Poe, gutenberg-1065\n- **Faust** — Goethe, gutenberg-14591\n\n## Children's Classics (5 Books)\n\n- **The Wonderful Wizard of Oz** by L. Frank Baum\n- **Peter Pan** by J.M. Barrie\n- **The Jungle Book** by Rudyard Kipling\n- **Pinocchio** by Carlo Collodi\n- **Black Beauty** by Anna Sewell\n\n> All 50 books are available for free on BitLibrary. Start reading today!",
     "tags": ["public domain books", "classic literature", "free ebooks", "must-read books", "classic novels", "free books online", "reading list"],
     "publishedDate": "2026-06-07",
     "author": "BitLibrary Team",
@@ -275,9 +275,9 @@
     "readingTime": "5 min read",
     "suggestedBooks": [
       { "id": "gutenberg-1497", "title": "The Republic", "author": "Plato", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/1497/pg1497.cover.medium.jpg" },
-      { "id": "gutenberg-372", "title": "Meditations", "author": "Marcus Aurelius", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/372/pg372.cover.medium.jpg" },
+      { "id": "gutenberg-2680", "title": "Meditations", "author": "Marcus Aurelius", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/2680/pg2680.cover.medium.jpg" },
       { "id": "gutenberg-1232", "title": "The Prince", "author": "Niccolo Machiavelli", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/1232/pg1232.cover.medium.jpg" },
-      { "id": "gutenberg-1259", "title": "The Communist Manifesto", "author": "Karl Marx", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/1259/pg1259.cover.medium.jpg" }
+      { "id": "gutenberg-61", "title": "The Communist Manifesto", "author": "Karl Marx", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/61/pg61.cover.medium.jpg" }
     ]
   },
   {
@@ -292,7 +292,7 @@
     "readingTime": "5 min read",
     "suggestedBooks": [
       { "id": "gutenberg-1228", "title": "On the Origin of Species", "author": "Charles Darwin", "category": "Science", "coverUrl": "https://www.gutenberg.org/cache/epub/1228/pg1228.cover.medium.jpg" },
-      { "id": "gutenberg-3176", "title": "The Art of War", "author": "Sun Tzu", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/3176/pg3176.cover.medium.jpg" },
+      { "id": "gutenberg-132", "title": "The Art of War", "author": "Sun Tzu", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/132/pg132.cover.medium.jpg" },
       { "id": "gutenberg-2600", "title": "War and Peace", "author": "Leo Tolstoy", "category": "Fiction", "coverUrl": "https://www.gutenberg.org/cache/epub/2600/pg2600.cover.medium.jpg" },
       { "id": "gutenberg-2554", "title": "Crime and Punishment", "author": "Fyodor Dostoevsky", "category": "Fiction", "coverUrl": "https://www.gutenberg.org/cache/epub/2554/pg2554.cover.medium.jpg" }
     ]
@@ -354,17 +354,17 @@
     "title": "Public Domain Poetry: Free Classic Poems by Shakespeare, Dickinson and More | BitLibrary Blog",
     "description": "Read free classic poems online from Shakespeare's sonnets to Emily Dickinson's nature poems. Public domain poetry collections available on BitLibrary for free reading.",
     "heroImage": "https://images.unsplash.com/photo-1775140060057-b8b1d70e92de?q=80&w=1200&auto=format&fit=crop",
-    "content": "## The World of Free Poetry\n\nPoetry is one of the most profound forms of human expression. The greatest poems ever written are available for free reading on BitLibrary.\n\n## Major Poets in the Public Domain\n\n| Poet | Born-Died | Known For |\n|------|-----------|-----------|\n| **William Shakespeare** | 1564-1616 | Sonnets, narrative poems |\n| **John Milton** | 1608-1674 | Paradise Lost, Paradise Regained |\n| **William Blake** | 1757-1827 | Songs of Innocence and Experience |\n| **William Wordsworth** | 1770-1850 | Lyrical Ballads, The Prelude |\n| **Samuel Taylor Coleridge** | 1772-1834 | The Rime of the Ancient Mariner |\n| **Lord Byron** | 1788-1824 | Don Juan, Childe Harold |\n| **Percy Bysshe Shelley** | 1792-1822 | Ozymandias, Prometheus Unbound |\n| **John Keats** | 1795-1821 | Odes (Grecian Urn, Nightingale) |\n| **Edgar Allan Poe** | 1809-1849 | The Raven, Annabel Lee |\n| **Alfred Lord Tennyson** | 1809-1892 | The Charge of the Light Brigade |\n| **Walt Whitman** | 1819-1892 | Leaves of Grass |\n| **Emily Dickinson** | 1830-1886 | Over 1,800 poems |\n\n## Must-Read Poems\n\n| Poem | Poet | First Line |\n|------|------|------------|\n| Sonnet 18 | Shakespeare | \"Shall I compare thee to a summer's day?\" |\n| The Raven | Edgar Allan Poe | \"Once upon a midnight dreary...\" |\n| Ozymandias | Percy Bysshe Shelley | \"I met a traveller from an antique land...\" |\n| The Road Not Taken | Robert Frost | \"Two roads diverged in a yellow wood...\" |\n| Do Not Go Gentle | Dylan Thomas | \"Do not go gentle into that good night...\" |\n\n## Poetry Collections on BitLibrary\n\n| Collection | Contents | Gutenberg ID |\n|------------|----------|-------------|\n| Complete Works of Shakespeare | All sonnets, plays, poems | gutenberg-100 |\n| Leaves of Grass | Walt Whitman's masterpiece | gutenberg-3207 |\n| Paradise Lost | Milton's epic poem | gutenberg-1260 |\n| The Raven and Other Poems | Complete Poe poetry | gutenberg-1184 |\n| The Divine Comedy | Dante's trilogy | gutenberg-135 |\n\n## How to Read Poetry Online\n\nBitLibrary offers the best experience for reading poetry with clean formatting that preserves poem line breaks, chapter organization for collections, bookmark features for favorite poems, and downloadable PDFs for printing.\n\n> \"Poetry is when an emotion has found its thought, and the thought has found words.\" — Robert Frost",
+    "content": "## The World of Free Poetry\n\nPoetry is one of the most profound forms of human expression. The greatest poems ever written are available for free reading on BitLibrary.\n\n## Major Poets in the Public Domain\n\n| Poet | Born-Died | Known For |\n|------|-----------|-----------|\n| **William Shakespeare** | 1564-1616 | Sonnets, narrative poems |\n| **John Milton** | 1608-1674 | Paradise Lost, Paradise Regained |\n| **William Blake** | 1757-1827 | Songs of Innocence and Experience |\n| **William Wordsworth** | 1770-1850 | Lyrical Ballads, The Prelude |\n| **Samuel Taylor Coleridge** | 1772-1834 | The Rime of the Ancient Mariner |\n| **Lord Byron** | 1788-1824 | Don Juan, Childe Harold |\n| **Percy Bysshe Shelley** | 1792-1822 | Ozymandias, Prometheus Unbound |\n| **John Keats** | 1795-1821 | Odes (Grecian Urn, Nightingale) |\n| **Edgar Allan Poe** | 1809-1849 | The Raven, Annabel Lee |\n| **Alfred Lord Tennyson** | 1809-1892 | The Charge of the Light Brigade |\n| **Walt Whitman** | 1819-1892 | Leaves of Grass |\n| **Emily Dickinson** | 1830-1886 | Over 1,800 poems |\n\n## Must-Read Poems\n\n| Poem | Poet | First Line |\n|------|------|------------|\n| Sonnet 18 | Shakespeare | \"Shall I compare thee to a summer's day?\" |\n| The Raven | Edgar Allan Poe | \"Once upon a midnight dreary...\" |\n| Ozymandias | Percy Bysshe Shelley | \"I met a traveller from an antique land...\" |\n| The Road Not Taken | Robert Frost | \"Two roads diverged in a yellow wood...\" |\n| Do Not Go Gentle | Dylan Thomas | \"Do not go gentle into that good night...\" |\n\n## Poetry Collections on BitLibrary\n\n| Collection | Contents | Gutenberg ID |\n|------------|----------|-------------|\n| Complete Works of Shakespeare | All sonnets, plays, poems | gutenberg-100 |\n| Leaves of Grass | Walt Whitman's masterpiece | gutenberg-1322 |\n| Paradise Lost | Milton's epic poem | gutenberg-20 |\n| The Raven and Other Poems | Complete Poe poetry | gutenberg-1065 |\n| The Divine Comedy | Dante's trilogy | gutenberg-1004 |\n\n## How to Read Poetry Online\n\nBitLibrary offers the best experience for reading poetry with clean formatting that preserves poem line breaks, chapter organization for collections, bookmark features for favorite poems, and downloadable PDFs for printing.\n\n> \"Poetry is when an emotion has found its thought, and the thought has found words.\" — Robert Frost",
     "tags": ["public domain poetry", "free poems", "Shakespeare sonnets", "Emily Dickinson", "classic poetry", "poetry online free", "free poem collections"],
     "publishedDate": "2026-06-14",
     "author": "BitLibrary Team",
     "readingTime": "5 min read",
     "suggestedBooks": [
       { "id": "gutenberg-100", "title": "Complete Works of Shakespeare", "author": "William Shakespeare", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/100/pg100.cover.medium.jpg" },
-      { "id": "gutenberg-1260", "title": "Paradise Lost", "author": "John Milton", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/1260/pg1260.cover.medium.jpg" },
-      { "id": "gutenberg-3207", "title": "Leaves of Grass", "author": "Walt Whitman", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/3207/pg3207.cover.medium.jpg" },
-      { "id": "gutenberg-135", "title": "The Divine Comedy", "author": "Dante Alighieri", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/135/pg135.cover.medium.jpg" },
-      { "id": "gutenberg-1184", "title": "The Raven and Other Poems", "author": "Edgar Allan Poe", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/1184/pg1184.cover.medium.jpg" }
+      { "id": "gutenberg-20", "title": "Paradise Lost", "author": "John Milton", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/20/pg20.cover.medium.jpg" },
+      { "id": "gutenberg-1322", "title": "Leaves of Grass", "author": "Walt Whitman", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/1322/pg1322.cover.medium.jpg" },
+      { "id": "gutenberg-1004", "title": "The Divine Comedy", "author": "Dante Alighieri", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/1004/pg1004.cover.medium.jpg" },
+      { "id": "gutenberg-1065", "title": "The Raven and Other Poems", "author": "Edgar Allan Poe", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/1065/pg1065.cover.medium.jpg" }
     ]
   },
   {
@@ -398,7 +398,7 @@
       { "id": "gutenberg-55", "title": "The Wonderful Wizard of Oz", "author": "L. Frank Baum", "category": "Children", "coverUrl": "https://www.gutenberg.org/cache/epub/55/pg55.cover.medium.jpg" },
       { "id": "gutenberg-11", "title": "Alice's Adventures in Wonderland", "author": "Lewis Carroll", "category": "Children", "coverUrl": "https://www.gutenberg.org/cache/epub/11/pg11.cover.medium.jpg" },
       { "id": "gutenberg-16", "title": "Peter Pan", "author": "J.M. Barrie", "category": "Children", "coverUrl": "https://www.gutenberg.org/cache/epub/16/pg16.cover.medium.jpg" },
-      { "id": "gutenberg-471", "title": "Little Women", "author": "Louisa May Alcott", "category": "Children", "coverUrl": "https://www.gutenberg.org/cache/epub/471/pg471.cover.medium.jpg" },
+      { "id": "gutenberg-514", "title": "Little Women", "author": "Louisa May Alcott", "category": "Children", "coverUrl": "https://www.gutenberg.org/cache/epub/514/pg514.cover.medium.jpg" },
       { "id": "gutenberg-74", "title": "The Adventures of Tom Sawyer", "author": "Mark Twain", "category": "Children", "coverUrl": "https://www.gutenberg.org/cache/epub/74/pg74.cover.medium.jpg" }
     ]
   },
@@ -518,9 +518,9 @@
     "readingTime": "6 min read",
     "suggestedBooks": [
       { "id": "gutenberg-1228", "title": "On the Origin of Species", "author": "Charles Darwin", "category": "Science", "coverUrl": "https://www.gutenberg.org/cache/epub/1228/pg1228.cover.medium.jpg" },
-      { "id": "gutenberg-3176", "title": "The Art of War", "author": "Sun Tzu", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/3176/pg3176.cover.medium.jpg" },
+      { "id": "gutenberg-132", "title": "The Art of War", "author": "Sun Tzu", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/132/pg132.cover.medium.jpg" },
       { "id": "gutenberg-1497", "title": "The Republic", "author": "Plato", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/1497/pg1497.cover.medium.jpg" },
-      { "id": "gutenberg-1259", "title": "The Communist Manifesto", "author": "Karl Marx", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/1259/pg1259.cover.medium.jpg" }
+      { "id": "gutenberg-61", "title": "The Communist Manifesto", "author": "Karl Marx", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/61/pg61.cover.medium.jpg" }
     ]
   },
   {
@@ -536,8 +536,8 @@
     "suggestedBooks": [
       { "id": "gutenberg-1228", "title": "On the Origin of Species", "author": "Charles Darwin", "category": "Science", "coverUrl": "https://www.gutenberg.org/cache/epub/1228/pg1228.cover.medium.jpg" },
       { "id": "gutenberg-1497", "title": "The Republic", "author": "Plato", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/1497/pg1497.cover.medium.jpg" },
-      { "id": "gutenberg-372", "title": "Meditations", "author": "Marcus Aurelius", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/372/pg372.cover.medium.jpg" },
-      { "id": "gutenberg-3176", "title": "The Art of War", "author": "Sun Tzu", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/3176/pg3176.cover.medium.jpg" },
+      { "id": "gutenberg-2680", "title": "Meditations", "author": "Marcus Aurelius", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/2680/pg2680.cover.medium.jpg" },
+      { "id": "gutenberg-132", "title": "The Art of War", "author": "Sun Tzu", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/132/pg132.cover.medium.jpg" },
       { "id": "gutenberg-1232", "title": "The Prince", "author": "Niccolo Machiavelli", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/1232/pg1232.cover.medium.jpg" }
     ]
   },
@@ -554,7 +554,7 @@
     "suggestedBooks": [
       { "id": "gutenberg-1228", "title": "On the Origin of Species", "author": "Charles Darwin", "category": "Science", "coverUrl": "https://www.gutenberg.org/cache/epub/1228/pg1228.cover.medium.jpg" },
       { "id": "gutenberg-1497", "title": "The Republic", "author": "Plato", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/1497/pg1497.cover.medium.jpg" },
-      { "id": "gutenberg-3176", "title": "The Art of War", "author": "Sun Tzu", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/3176/pg3176.cover.medium.jpg" },
+      { "id": "gutenberg-132", "title": "The Art of War", "author": "Sun Tzu", "category": "Philosophy", "coverUrl": "https://www.gutenberg.org/cache/epub/132/pg132.cover.medium.jpg" },
       { "id": "gutenberg-2600", "title": "War and Peace", "author": "Leo Tolstoy", "category": "Fiction", "coverUrl": "https://www.gutenberg.org/cache/epub/2600/pg2600.cover.medium.jpg" }
     ]
   },
@@ -569,9 +569,9 @@
     "author": "BitLibrary Team",
     "readingTime": "6 min read",
     "suggestedBooks": [
-      { "id": "nepali-palpasa-cafe", "title": "Palpasa Cafe", "author": "Narayan Wagle", "category": "Nepali Literature", "coverUrl": "" },
-      { "id": "nepali-suna-nara", "title": "Suna Nara", "author": "Ramesh Kshitij", "category": "Nepali Literature", "coverUrl": "" },
-      { "id": "cehrd-class12-nepali", "title": "Nepali Class 12", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" },
+      { "id": "nepali-palpasa-cafe", "title": "Palpasa Cafe", "author": "Narayan Wagle", "category": "Nepali Literature", "coverUrl": "https://covers.openlibrary.org/b/id/8314070-L.jpg", "href": "/search?q=Palpasa%20Cafe" },
+      { "id": "nepali-suna-nara", "title": "Suna Nara", "author": "Ramesh Kshitij", "category": "Nepali Literature", "coverUrl": "/assets/book-cover-placeholder.svg", "href": "/search?q=Suna%20Nara" },
+      { "id": "yobook-cehrd-learning-g12-nepali-152", "title": "Nepali Class 12", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "/assets/book-cover-placeholder.svg" },
       { "id": "gutenberg-100", "title": "Complete Works of Shakespeare", "author": "William Shakespeare", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/100/pg100.cover.medium.jpg" }
     ]
   },
@@ -586,11 +586,11 @@
     "author": "BitLibrary Team",
     "readingTime": "6 min read",
     "suggestedBooks": [
-      { "id": "nepali-muna-madan", "title": "Muna Madan", "author": "Laxmi Prasad Devkota", "category": "Nepali Poetry", "coverUrl": "" },
-      { "id": "nepali-ghumne-mech", "title": "Ghumne Mech Mathi Andho Manchhe", "author": "Bhupi Sherchan", "category": "Nepali Poetry", "coverUrl": "" },
-      { "id": "cehrd-class10-nepali", "title": "Nepali Class 10", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" },
+      { "id": "yobook-pus-8977bde1-d886-4515-aeb2-4c538d02928e", "title": "Muna Madan", "author": "Laxmi Prasad Devkota", "category": "Nepali Poetry", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2020/09/30/मनमदन.jpg" },
+      { "id": "yobook-pus-d047ff33-b5ae-4c86-9f75-19b9044f992d", "title": "Ghumne Mech Mathi Andho Manchhe", "author": "Bhupi Sherchan", "category": "Nepali Poetry", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2020/04/02/घमन_मचमथ_अनध_मनछ.jpg" },
+      { "id": "yobook-cehrd-learning-g10-nepali-139", "title": "Nepali Class 10", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/20/CDC2080BS_NepaliGrade10.png" },
       { "id": "gutenberg-100", "title": "Complete Works of Shakespeare", "author": "William Shakespeare", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/100/pg100.cover.medium.jpg" },
-      { "id": "gutenberg-3207", "title": "Leaves of Grass", "author": "Walt Whitman", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/3207/pg3207.cover.medium.jpg" }
+      { "id": "gutenberg-1322", "title": "Leaves of Grass", "author": "Walt Whitman", "category": "Poetry", "coverUrl": "https://www.gutenberg.org/cache/epub/1322/pg1322.cover.medium.jpg" }
     ]
   },
   {
@@ -622,11 +622,11 @@
     "author": "The BitLibrary Team",
     "readingTime": "5 min read",
     "suggestedBooks": [
-      { "id": "cehrd-class1-nepali", "title": "Nepali Class 1", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" },
-      { "id": "cehrd-class5-mathematics", "title": "Mathematics Class 5", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "" },
-      { "id": "cehrd-class8-english", "title": "English Class 8", "author": "CDC Nepal", "category": "English", "coverUrl": "" },
-      { "id": "cehrd-class10-mathematics", "title": "Mathematics Class 10", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "" },
-      { "id": "cehrd-class12-nepali", "title": "Nepali Class 12", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "" }
+      { "id": "yobook-cehrd-learning-g1-nepali-44", "title": "Nepali Class 1", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2024/09/19/मर_नपल__ककष_१.jpg" },
+      { "id": "yobook-cehrd-learning-g5-mathematics-86", "title": "Mathematics Class 5", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2024/03/12/Mathematics_Grade_5.jpg" },
+      { "id": "yobook-cehrd-learning-g8-english-117", "title": "English Class 8", "author": "CDC Nepal", "category": "English", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/04/27/CDC2023_EnglishGrade8.png" },
+      { "id": "yobook-cehrd-learning-g10-mathematics-142", "title": "Mathematics Class 10", "author": "CDC Nepal", "category": "Mathematics", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2023/07/24/Mathematics__Grade_10.jpg" },
+      { "id": "yobook-cehrd-learning-g12-nepali-152", "title": "Nepali Class 12", "author": "CDC Nepal", "category": "Nepali", "coverUrl": "/assets/book-cover-placeholder.svg" }
     ]
   },
   {
@@ -694,9 +694,9 @@
     "author": "The BitLibrary Team",
     "readingTime": "5 min read",
     "suggestedBooks": [
-      { "id": "nepali-palpasa-cafe", "title": "Palpasa Cafe", "author": "Narayan Wagle", "category": "Nepali Literature", "coverUrl": "" },
-      { "id": "nepali-muna-madan", "title": "Muna Madan", "author": "Laxmi Prasad Devkota", "category": "Nepali Poetry", "coverUrl": "" },
-      { "id": "nepali-ghumne-mech", "title": "Ghumne Mech Mathi Andho Manchhe", "author": "Bhupi Sherchan", "category": "Nepali Poetry", "coverUrl": "" },
+      { "id": "nepali-palpasa-cafe", "title": "Palpasa Cafe", "author": "Narayan Wagle", "category": "Nepali Literature", "coverUrl": "https://covers.openlibrary.org/b/id/8314070-L.jpg", "href": "/search?q=Palpasa%20Cafe" },
+      { "id": "yobook-pus-8977bde1-d886-4515-aeb2-4c538d02928e", "title": "Muna Madan", "author": "Laxmi Prasad Devkota", "category": "Nepali Poetry", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2020/09/30/मनमदन.jpg" },
+      { "id": "yobook-pus-d047ff33-b5ae-4c86-9f75-19b9044f992d", "title": "Ghumne Mech Mathi Andho Manchhe", "author": "Bhupi Sherchan", "category": "Nepali Poetry", "coverUrl": "https://pustakalaya.org/media/uploads/thumbnails/document/2020/04/02/घमन_मचमथ_अनध_मनछ.jpg" },
       { "id": "gutenberg-100", "title": "Complete Works of Shakespeare", "author": "William Shakespeare", "category": "Drama", "coverUrl": "https://www.gutenberg.org/cache/epub/100/pg100.cover.medium.jpg" },
       { "id": "gutenberg-1342", "title": "Pride and Prejudice", "author": "Jane Austen", "category": "Romance", "coverUrl": "https://www.gutenberg.org/cache/epub/1342/pg1342.cover.medium.jpg" }
     ]

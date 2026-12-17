@@ -706,8 +706,11 @@ const Library: React.FC<LibraryProps> = ({ onBookClick, onAudiobookClick, onRead
                                     loading="lazy"
                                     className="h-full w-full object-cover"
                                     onError={(e) => {
-                                       (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1543005127-d0d080007886?q=80&w=300&auto=format&fit=crop';
-                                       (e.target as HTMLImageElement).classList.add('opacity-40');
+                                       const img = e.currentTarget;
+                                       if (img.dataset.fallbackApplied === 'true') return;
+                                       img.dataset.fallbackApplied = 'true';
+                                       img.src = '/assets/book-cover-placeholder.svg';
+                                       img.classList.add('opacity-40');
                                     }}
                                  />
                               ) : (

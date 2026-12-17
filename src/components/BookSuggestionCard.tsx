@@ -1,10 +1,9 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookOpen, ExternalLink } from 'lucide-react';
+import { BookOpen, Search } from 'lucide-react';
+import { getBookHref, type LinkableBook } from '@/lib/blogBookLinks';
 
-interface SuggestedBook {
-  id: string;
-  title: string;
+interface SuggestedBook extends LinkableBook {
   author: string;
   category: string;
   coverUrl?: string;
@@ -14,29 +13,31 @@ interface BookSuggestionCardProps {
   book: SuggestedBook;
 }
 
-const PLACEHOLDER_COVERS = [
-  'https://images.unsplash.com/photo-1543005127-d0d080007886?q=80&w=200&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1532012197267-da84d127e765?q=80&w=200&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1459499362902-55a20553e082?q=80&w=200&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1474932430478-367dbb6832c1?q=80&w=200&auto=format&fit=crop',
-];
+const PLACEHOLDER_COVER = '/assets/book-cover-placeholder.svg';
 
 const BookSuggestionCard = React.memo<BookSuggestionCardProps>(({ book }) => {
   const navigate = useNavigate();
-  const coverSrc = book.coverUrl || PLACEHOLDER_COVERS[Math.abs(book.id.length) % PLACEHOLDER_COVERS.length];
+  const href = getBookHref(book);
+  const isSearchFallback = href.startsWith('/search');
+  const coverSrc = book.coverUrl || PLACEHOLDER_COVER;
 
   return (
     <button
-      onClick={() => navigate(`/book/${book.id}`)}
-      className="group flex items-start gap-4 rounded-xl border border-bit-border bg-bit-panel/30 p-4 text-left transition-all hover:-translate-y-1 hover:border-bit-accent/30 hover:bg-bit-panel/50 hover:shadow-lg hover:shadow-bit-accent/5 w-full"
+      type="button"
+      onClick={() => navigate(href)}
+      className="group flex w-full items-start gap-4 rounded-xl border border-bit-border bg-bit-panel/30 p-4 text-left transition-all hover:-translate-y-1 hover:border-bit-accent/30 hover:bg-bit-panel/50 hover:shadow-lg hover:shadow-bit-accent/5"
     >
       <div className="h-20 w-14 shrink-0 overflow-hidden rounded-lg border border-bit-border bg-bit-panel/50">
         <img
           src={coverSrc}
           alt={book.title}
+          loading="lazy"
           className="h-full w-full object-cover opacity-80 transition-opacity group-hover:opacity-100"
           onError={(e) => {
-            (e.target as HTMLImageElement).src = PLACEHOLDER_COVERS[0];
+            const img = e.currentTarget;
+            if (img.dataset.fallbackApplied === 'true') return;
+            img.dataset.fallbackApplied = 'true';
+            img.src = PLACEHOLDER_COVER;
           }}
         />
       </div>
@@ -49,11 +50,15 @@ const BookSuggestionCard = React.memo<BookSuggestionCardProps>(({ book }) => {
             {book.author}
           </p>
         </div>
-        <div className="flex items-center gap-2 mt-1">
+        <div className="mt-1 flex items-center gap-2">
           <span className="inline-flex items-center gap-1 rounded-full border border-bit-border bg-bit-panel/40 px-2 py-0.5 text-[8px] font-mono uppercase tracking-widest text-bit-muted/70">
             {book.category}
           </span>
-          <BookOpen size={12} className="text-bit-accent/60 group-hover:text-bit-accent transition-colors ml-auto" />
+          {isSearchFallback ? (
+            <Search size={12} className="ml-auto text-bit-accent/60 transition-colors group-hover:text-bit-accent" aria-hidden="true" />
+          ) : (
+            <BookOpen size={12} className="ml-auto text-bit-accent/60 transition-colors group-hover:text-bit-accent" aria-hidden="true" />
+          )}
         </div>
       </div>
     </button>

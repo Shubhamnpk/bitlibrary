@@ -539,6 +539,12 @@ const BookDetails: React.FC<BookDetailsProps> = ({ book, allBooks, onClose, onRe
                 src={book.coverUrl}
                 className="absolute inset-0 h-full w-full object-cover opacity-45 transition-opacity duration-700 sm:group-hover:opacity-60"
                 alt={book.title}
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (img.dataset.fallbackApplied === 'true') return;
+                  img.dataset.fallbackApplied = 'true';
+                  img.src = '/assets/book-cover-placeholder.svg';
+                }}
               />
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent transition-all duration-500 sm:group-hover:via-black/20" />

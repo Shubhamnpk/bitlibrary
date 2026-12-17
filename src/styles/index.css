@@ -297,6 +297,44 @@
   @apply text-bit-accent hover:text-bit-text underline transition-colors;
 }
 
+.prose-bit a[href^="/book/"],
+.prose-bit a[href^="/search?"] {
+  color: rgb(var(--bit-accent-rgb));
+  font-weight: 600;
+  text-decoration-line: underline;
+  text-decoration-color: rgb(var(--bit-accent-rgb) / 0.35);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  transition: color 160ms ease, text-decoration-color 160ms ease;
+}
+
+.prose-bit a[href^="/book/"]:hover,
+.prose-bit a[href^="/search?"]:hover {
+  color: rgb(var(--bit-text));
+  text-decoration-color: rgb(var(--bit-accent-rgb));
+}
+
+.prose-bit h2 a[href^="/book/"],
+.prose-bit h3 a[href^="/book/"],
+.prose-bit h4 a[href^="/book/"],
+.prose-bit h2 a[href^="/search?"],
+.prose-bit h3 a[href^="/search?"],
+.prose-bit h4 a[href^="/search?"] {
+  color: inherit;
+  font-weight: inherit;
+  text-decoration-color: rgba(var(--bit-accent-rgb), 0.35);
+}
+
+.prose-bit h2 a[href^="/book/"]:hover,
+.prose-bit h3 a[href^="/book/"]:hover,
+.prose-bit h4 a[href^="/book/"]:hover,
+.prose-bit h2 a[href^="/search?"]:hover,
+.prose-bit h3 a[href^="/search?"]:hover,
+.prose-bit h4 a[href^="/search?"]:hover {
+  color: rgb(var(--bit-accent-rgb));
+  text-decoration-color: rgb(var(--bit-accent-rgb));
+}
+
 .prose-bit table {
   @apply w-full border-collapse my-8 text-sm;
 }

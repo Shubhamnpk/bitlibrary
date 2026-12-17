@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Calendar, Clock, BookOpen, Search, Tag, TrendingUp, Sparkles, BookMarked, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowRight, Calendar, Clock, BookOpen, Search, Tag, TrendingUp, Sparkles, BookMarked, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import Seo from '@/components/Seo';
 import { createBreadcrumbSchema, createItemListSchema } from '@/lib/seo';
 import blogPosts from '@/content/blog.json';
@@ -42,6 +42,10 @@ const BlogPage: React.FC = () => {
   }, [filteredPosts, featuredPost, activeTag, searchQuery]);
 
   const showFeatured = featuredPost && !activeTag && !searchQuery && currentPage === 1;
+
+  useEffect(() => {
+    setActiveTag(searchParams.get('tag') || null);
+  }, [searchParams]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -108,8 +112,19 @@ const BlogPage: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search guides..."
-              className="w-full pl-10 pr-4 py-3 rounded-xl border border-bit-border bg-bit-panel/30 text-sm text-bit-text placeholder:text-bit-muted/40 focus:outline-none focus:border-bit-accent/40 transition-all font-mono"
+              aria-label="Search guides"
+              className="w-full rounded-xl border border-bit-border bg-bit-panel/30 py-3 pl-10 pr-10 text-sm text-bit-text placeholder:text-bit-muted/40 transition-all focus:border-bit-accent/40 focus:outline-none font-mono"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-bit-muted/60 transition-colors hover:bg-bit-panel/70 hover:text-bit-text"
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -151,8 +166,9 @@ const BlogPage: React.FC = () => {
                   <img
                     src={featuredPost.heroImage}
                     alt={featuredPost.title}
-                    className="absolute inset-0 w-full h-full object-cover opacity-60 group-hover:opacity-80 transition-opacity duration-700"
+                    className="absolute inset-0 h-full w-full object-cover opacity-60 transition-opacity duration-700 group-hover:opacity-80"
                     loading="lazy"
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-bit-bg via-transparent to-transparent" />
                   <div className="absolute top-4 left-4">
@@ -203,8 +219,9 @@ const BlogPage: React.FC = () => {
                   <img
                     src={post.heroImage}
                     alt={post.title}
-                    className="w-full h-full object-cover opacity-50 group-hover:opacity-70 transition-opacity duration-700 group-hover:scale-105 transition-transform duration-700"
+                    className="h-full w-full object-cover opacity-50 transition-opacity duration-700 group-hover:scale-105 group-hover:opacity-70"
                     loading="lazy"
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-bit-bg via-transparent to-transparent" />
                 </div>
@@ -309,7 +326,7 @@ const BlogPage: React.FC = () => {
           <TrendingUp size={24} className="mx-auto mb-4 text-bit-accent" />
           <h2 className="text-2xl md:text-3xl font-display font-bold text-bit-text">Explore the library</h2>
           <p className="mt-3 text-sm leading-relaxed text-bit-muted max-w-lg mx-auto">
-            Put these guides into practice browse thousands of free public domain books, audiobooks, and educational resources.
+            Put these guides into practice: browse thousands of free public domain books, audiobooks, and educational resources.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link

@@ -168,9 +168,12 @@ const BookCard = React.memo<BookCardProps>(({
               className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-[3s] ease-out opacity-80 group-hover:opacity-100"
               alt={book.title}
               onError={(e) => {
-                // Fallback to unsplash if both fail
-                (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1543005127-d0d080007886?q=80&w=300&auto=format&fit=crop';
-                (e.target as HTMLImageElement).classList.add('opacity-40');
+                // Fall back to the local placeholder if the cover proxy fails
+                const img = e.currentTarget;
+                if (img.dataset.fallbackApplied === 'true') return;
+                img.dataset.fallbackApplied = 'true';
+                img.src = '/assets/book-cover-placeholder.svg';
+                img.classList.add('opacity-40');
               }}
             />
           ) : (

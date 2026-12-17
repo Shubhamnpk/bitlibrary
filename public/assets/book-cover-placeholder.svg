@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450" viewBox="0 0 300 450" fill="none" role="img" aria-label="BitLibrary book cover placeholder">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="300" y2="450" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#14151D"/>
+      <stop offset="1" stop-color="#08090D"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="60" y1="150" x2="240" y2="320" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF7A1F"/>
+      <stop offset="1" stop-color="#D63A00"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(230 60) rotate(125) scale(220)">
+      <stop stop-color="#FF4D00" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#FF4D00" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="300" height="450" rx="12" fill="url(#bg)"/>
+  <rect width="300" height="450" rx="12" fill="url(#glow)"/>
+  <rect x="0.75" y="0.75" width="298.5" height="448.5" rx="11.25" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1.5"/>
+  <rect x="22" y="22" width="4" height="406" rx="2" fill="#FF4D00" fill-opacity="0.35"/>
+  <g transform="translate(92 128)">
+    <rect x="8" y="8" width="116" height="150" rx="16" fill="#0B0C11"/>
+    <path d="M22 18C22 13.582 25.582 10 30 10H56C79.196 10 98 28.804 98 52V128C98 132.418 94.418 136 90 136H30C25.582 136 22 132.418 22 128V18Z" fill="url(#accent)"/>
+    <path d="M22 18C22 13.582 25.582 10 30 10H44V136H30C25.582 136 22 132.418 22 128V18Z" fill="#FFF4EE"/>
+    <path d="M34 44H48M34 64H48M34 84H48" stroke="#FFB692" stroke-width="4" stroke-linecap="round"/>
+    <path d="M76 46L60 78H74L66 112L90 72H76L76 46Z" fill="#FFF6F1"/>
+  </g>
+  <text x="150" y="342" text-anchor="middle" fill="#F5F3EF" font-family="'Space Grotesk', 'Segoe UI', Arial, sans-serif" font-size="27" font-weight="700" letter-spacing="-0.8">BitLibrary</text>
+  <text x="150" y="366" text-anchor="middle" fill="#FF7A1F" font-family="'JetBrains Mono', Consolas, monospace" font-size="9" font-weight="600" letter-spacing="2.4">OPEN DIGITAL LIBRARY</text>
+  <rect x="96" y="386" width="108" height="2" rx="1" fill="#FFFFFF" fill-opacity="0.14"/>
+</svg>
