@@ -1049,7 +1049,7 @@ const BookDetails: React.FC<BookDetailsProps> = ({ book, allBooks, onClose, onRe
                           <BookCard
                             book={edition}
                             onClick={onBookClick}
-                            onRead={(editionBook) => onRead(editionBook.id)}
+                            onRead={(editionBook) => onRead(editionBook.id, editionBook)}
                             variant="compact"
                           />
                         </div>
@@ -1127,7 +1127,7 @@ const BookDetails: React.FC<BookDetailsProps> = ({ book, allBooks, onClose, onRe
             </div>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-x-3 gap-y-6 md:gap-8">
               {similarLoading ? [1, 2, 3].map(i => <BookCardSkeleton key={i} />) : similarBooks.map(b => (
-                <BookCard key={b.id} book={b} onClick={onBookClick} onRead={(sb) => onRead(sb.id)} variant="compact" />
+                <BookCard key={b.id} book={b} onClick={onBookClick} onRead={(sb) => onRead(sb.id, sb)} variant="compact" />
               ))}
             </div>
           </section>

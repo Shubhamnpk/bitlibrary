@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import $ from 'jquery';
 import '@ksedline/turnjs';
-import { Bookmark, BookmarkCheck, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eraser, ExternalLink, GripVertical, Headphones, Highlighter, Loader2, MousePointer2, Pause, PenLine, Play, RotateCcw, Trash2, Type, Volume2, VolumeX, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Bookmark, BookmarkCheck, BookOpenText, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, Eraser, ExternalLink, GripVertical, Hand, Headphones, Highlighter, Loader2, MousePointer2, Pause, PenLine, Play, RotateCcw, Trash2, Type, Volume2, VolumeX, X, ZoomIn, ZoomOut } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.mjs?url';
@@ -27,6 +27,7 @@ import {
 } from '@/lib/pdf-reader-storage';
 import { getPreferredSpeechVoiceURI, getSpeechVoiceDisplayName, getSpeechWordAtBoundary, normalizeSpeechMatchText, speakUtterance } from '@/lib/speech';
 import { buildNormalizedPoints, buildSearchSnippet, collectTextNodes, findReaderSearchRanges } from '@/lib/reader-search';
+import { isLegacyNepaliFontName, looksLikeLegacyNepaliText, normalizeNepaliTextToUnicode } from '@/lib/nepali-unicode';
 
 export type {
   PdfBackgroundPresetId,
@@ -123,6 +124,7 @@ interface PDFPageCanvasProps {
   searchWholeWord?: boolean;
   currentHighlightColor: PdfHighlightColorId;
   onTextSelection: (selection: PdfPendingTextSelection) => void;
+  onClearTextSelection: () => void;
   onAddTextAnnotation: (page: number, x: number, y: number) => void;
   onAddInkAnnotation: (page: number, points: PdfInkAnnotation['points']) => void;
   onSelectAnnotation: (annotationId: string | null) => void;
@@ -159,7 +161,7 @@ type PdfPendingTextSelection = Omit<PdfTextHighlight, 'id' | 'createdAt'> & {
   };
 };
 
-type PdfAnnotationTool = 'highlight' | 'select' | 'text' | 'pen' | 'erase';
+type PdfAnnotationTool = 'pan' | 'highlight' | 'select' | 'text' | 'pen' | 'erase';
 
 type PdfAnnotationDragState = {
   annotationId: string;
@@ -306,9 +308,11 @@ const normalizePageNumber = (page: unknown, pageCount: number, fallback = 1) => 
   return Math.min(pageCount, Math.floor(numericPage));
 };
 
+const MAX_PDF_ZOOM = 5;
+
 const clampZoom = (value: number) => {
   if (!Number.isFinite(value)) return 1;
-  return Math.max(1, Number(value.toFixed(3)));
+  return Math.max(1, Math.min(MAX_PDF_ZOOM, Number(value.toFixed(3))));
 };
 
 const getHighlightOverlay = (color?: PdfHighlightColorId) => (
@@ -487,12 +491,13 @@ const playPageTurnSound = () => {
   source.onended = () => void audioContext.close();
 };
 
-const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, shouldRender, shouldRenderTextLayer, textSelectionEnabled, renderScale, targetWidth, targetHeight, isBookmarked, isHighlighted, textHighlights, annotations, selectedAnnotationId, annotationTool, activeSpeechText = '', activeSpeechItemRange = null, activeSpeechWord = '', activeSpeechWordOccurrence = 0, speechHighlightMode, speechReadingOrder, pendingSelectionRects, searchHighlightText = '', searchActiveOccurrence = -1, searchCaseSensitive = false, searchWholeWord = false, currentHighlightColor, onTextSelection, onAddTextAnnotation, onAddInkAnnotation, onSelectAnnotation, onMoveAnnotation, onUpdateTextAnnotation, onRemoveTextHighlight, onRemoveAnnotation }) => {
+const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, shouldRender, shouldRenderTextLayer, textSelectionEnabled, renderScale, targetWidth, targetHeight, isBookmarked, isHighlighted, textHighlights, annotations, selectedAnnotationId, annotationTool, activeSpeechText = '', activeSpeechItemRange = null, activeSpeechWord = '', activeSpeechWordOccurrence = 0, speechHighlightMode, speechReadingOrder, pendingSelectionRects, searchHighlightText = '', searchActiveOccurrence = -1, searchCaseSensitive = false, searchWholeWord = false, currentHighlightColor, onTextSelection, onClearTextSelection, onAddTextAnnotation, onAddInkAnnotation, onSelectAnnotation, onMoveAnnotation, onUpdateTextAnnotation, onRemoveTextHighlight, onRemoveAnnotation }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const textLayerRef = useRef<HTMLDivElement | null>(null);
   const selectionStartRef = useRef<{ x: number; y: number } | null>(null);
+  const hasLegacyNepaliFontRef = useRef(false);
   const inkDraftRef = useRef<{ pointerId: number; points: PdfInkAnnotation['points'] } | null>(null);
   const annotationDragRef = useRef<PdfAnnotationDragState | null>(null);
   const eraserDragPointerRef = useRef<number | null>(null);
@@ -784,6 +789,61 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
         });
 
         await pdfTextLayer.render();
+
+        // Detect legacy non-Unicode Nepali fonts (Preeti, Kantipur, Sagarmatha, etc.)
+        // after render completes so text layer streaming is never interrupted.
+        let usesLegacyNepaliFont = false;
+        try {
+          const textContent = await page.getTextContent({ includeMarkedContent: true });
+          if (textContent?.styles) {
+            usesLegacyNepaliFont = Object.entries(textContent.styles).some(([fontKey, style]) => {
+              if (isLegacyNepaliFontName((style as { fontFamily?: string })?.fontFamily)) {
+                return true;
+              }
+              try {
+                const fontObj = page.commonObjs?.get?.(fontKey) as { name?: string } | undefined;
+                if (isLegacyNepaliFontName(fontObj?.name)) {
+                  return true;
+                }
+              } catch {
+                // commonObjs.get throws if the font object isn't loaded yet.
+              }
+              return false;
+            });
+          }
+          if (!usesLegacyNepaliFont && textContent?.items?.length) {
+            const sampleText = textContent.items
+              .map((item) => ('str' in item ? item.str : ''))
+              .join(' ')
+              .slice(0, 600);
+            if (looksLikeLegacyNepaliText(sampleText)) {
+              usesLegacyNepaliFont = true;
+            }
+          }
+        } catch {
+          usesLegacyNepaliFont = false;
+        }
+        hasLegacyNepaliFontRef.current = usesLegacyNepaliFont;
+        if (usesLegacyNepaliFont) {
+          // Walk ONLY leaf text nodes so wrapper spans (like .markedContent)
+          // never have their positioned child presentation <span>s wiped out.
+          const walker = textLayer.ownerDocument.createTreeWalker(
+            textLayer,
+            NodeFilter.SHOW_TEXT,
+          );
+          let textNode = walker.nextNode();
+          while (textNode) {
+            const raw = textNode.nodeValue;
+            if (raw) {
+              const normalized = normalizeNepaliTextToUnicode(raw, { forceLegacy: true });
+              if (normalized !== raw) {
+                textNode.nodeValue = normalized;
+              }
+            }
+            textNode = walker.nextNode();
+          }
+        }
+
         cacheSpeechSpanMetrics();
         applySpeechHighlight();
         computeSearchHighlight();
@@ -835,8 +895,11 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
       return;
     }
 
-    const selectedText = selection.toString().replace(/\s+/g, ' ').trim();
-    if (selectedText.length < 2) {
+    const selectedText = normalizeNepaliTextToUnicode(
+      selection.toString().replace(/\s+/g, ' ').trim(),
+      { forceLegacy: hasLegacyNepaliFontRef.current },
+    );
+    if (!selectedText) {
       clearTextLayerSelection();
       return;
     }
@@ -899,6 +962,7 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
         );
         if (!hasWordSelection) {
           clearTextLayerSelection();
+          onClearTextSelection();
           return;
         }
       }
@@ -1098,6 +1162,12 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
                 WebkitUserSelect: textSelectionEnabled ? 'text' : undefined,
               } as React.CSSProperties}
               onPointerDown={handleTextPointerDown}
+              onMouseDown={(event) => {
+                // Stop jQuery Turn.js from intercepting left-drags while selecting text.
+                if (textSelectionEnabled && event.button === 0) {
+                  event.stopPropagation();
+                }
+              }}
               onPointerUp={handleTextPointerUp}
               onDoubleClick={handleTextDoubleClick}
               onPointerCancel={() => {
@@ -1175,7 +1245,7 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
             <div
               className="absolute inset-0 z-[6]"
               style={{
-                pointerEvents: annotationTool === 'highlight' ? 'none' : 'auto',
+                pointerEvents: (annotationTool === 'highlight' || annotationTool === 'pan') ? 'none' : 'auto',
                 touchAction: annotationTool === 'pen' ? 'none' : 'manipulation',
               }}
               onPointerDown={handleAnnotationLayerPointerDown}
@@ -1258,6 +1328,7 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
                   <button
                     key={`${annotation.id}-hit`}
                     type="button"
+                    data-pdf-annotation
                     onPointerDown={(event) => handleAnnotationPointerDown(event, annotation)}
                     onPointerEnter={(event) => eraseAnnotationWhileDragging(event, annotation.id)}
                     onPointerMove={(event) => {
@@ -1280,6 +1351,7 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
               {annotations.filter((annotation): annotation is PdfTextAnnotation => annotation.type === 'text').map((annotation) => (
                 <textarea
                   key={annotation.id}
+                  data-pdf-annotation
                   ref={(node) => {
                     if (
                       node &&
@@ -1358,9 +1430,7 @@ const getDimensions = (containerWidth: number, containerHeight: number): FlipDim
   };
 };
 
-const getDefaultZoom = () => (
-  typeof window !== 'undefined' && window.innerWidth < 760 ? 1.2 : 1
-);
+const getDefaultZoom = () => 1;
 
 const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
   pdfUrl,
@@ -1400,6 +1470,9 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
   const [pdfSearchLoading, setPdfSearchLoading] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [zoom, setZoom] = useState(() => getDefaultZoom());
+  const [isPanning, setIsPanning] = useState(false);
+  const [spacePanHeld, setSpacePanHeld] = useState(false);
+  const panDragRef = useRef<{ startX: number; startY: number; scrollLeft: number; scrollTop: number; pointerId: number } | null>(null);
   const [turnFallbackMode, setTurnFallbackMode] = useState(false);
   const [isPageSliderActive, setIsPageSliderActive] = useState(false);
   const [pdfSpeechStatus, setPdfSpeechStatus] = useState<PdfSpeechStatus>('idle');
@@ -1422,6 +1495,11 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
   const [internalHighlightColor, setInternalHighlightColor] = useState<PdfHighlightColorId>(() => readPdfHighlightColor());
   const [studyState, setStudyState] = useState<PdfStudyState>(() => readPdfStudyState(pdfUrl));
   const shellRef = useRef<HTMLDivElement | null>(null);
+  const pageWrapperRef = useRef<HTMLDivElement | null>(null);
+  const pendingZoomAnchorRef = useRef<{ fx: number; fy: number; offsetX: number; offsetY: number } | null>(null);
+  const goPreviousRef = useRef<() => void>(() => {});
+  const goNextRef = useRef<() => void>(() => {});
+  const wheelPageFlipTimestampRef = useRef(0);
   const bookRef = useRef<HTMLDivElement | null>(null);
   const soundEnabledRef = useRef(soundEnabled);
   const currentPageRef = useRef(currentPage);
@@ -1784,10 +1862,30 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
     }
   }, []);
 
-  const scheduleZoom = useCallback((nextZoom: number | ((currentZoom: number) => number)) => {
+  const scheduleZoom = useCallback((
+    nextZoom: number | ((currentZoom: number) => number),
+    anchor?: { clientX: number; clientY: number },
+  ) => {
     const nextValue = clampZoom(
       typeof nextZoom === 'function' ? nextZoom(pendingZoomRef.current) : nextZoom
     );
+
+    const shell = shellRef.current;
+    const pageWrapper = pageWrapperRef.current;
+    if (shell && pageWrapper && nextValue !== pendingZoomRef.current) {
+      const shellRect = shell.getBoundingClientRect();
+      const pageRect = pageWrapper.getBoundingClientRect();
+      if (pageRect.width > 0 && pageRect.height > 0) {
+        const clientX = anchor?.clientX ?? (shellRect.left + shellRect.width / 2);
+        const clientY = anchor?.clientY ?? (shellRect.top + shellRect.height / 2);
+        pendingZoomAnchorRef.current = {
+          fx: Math.max(0, Math.min(1, (clientX - pageRect.left) / pageRect.width)),
+          fy: Math.max(0, Math.min(1, (clientY - pageRect.top) / pageRect.height)),
+          offsetX: clientX - shellRect.left,
+          offsetY: clientY - shellRect.top,
+        };
+      }
+    }
 
     pendingZoomRef.current = nextValue;
     zoomRef.current = nextValue;
@@ -2033,13 +2131,46 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
     };
 
     const handleWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey && !event.metaKey) return;
       const target = event.target;
       if (!(target instanceof Node) || !shell.contains(target)) return;
 
-      event.preventDefault();
-      const zoomDelta = Math.max(-0.08, Math.min(0.08, -event.deltaY * 0.0015));
-      scheduleZoom((currentZoom) => currentZoom + zoomDelta);
+      // Shift + mouse wheel scrolls horizontally when zoomed in.
+      if (event.shiftKey && !event.ctrlKey && !event.metaKey) {
+        if (zoomRef.current > 1 && Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+          event.preventDefault();
+          shell.scrollLeft += event.deltaY;
+        }
+        return;
+      }
+
+      // Ctrl/Cmd + wheel zooms smoothly around the cursor.
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        // Distinguish notched mouse wheels (large deltaY) from smooth trackpad pinches.
+        const isNotchedWheel = Math.abs(event.deltaY) >= 40;
+        const factor = isNotchedWheel
+          ? (event.deltaY < 0 ? 1.18 : 1 / 1.18)
+          : Math.exp(-event.deltaY * 0.008);
+
+        scheduleZoom(
+          (currentZoom) => currentZoom * factor,
+          { clientX: event.clientX, clientY: event.clientY },
+        );
+        return;
+      }
+
+      // Plain mouse wheel when not zoomed in flips smoothly between pages.
+      if (zoomRef.current <= 1 && Math.abs(event.deltaY) >= 16) {
+        const now = Date.now();
+        if (now - wheelPageFlipTimestampRef.current < 260) return;
+        wheelPageFlipTimestampRef.current = now;
+        event.preventDefault();
+        if (event.deltaY > 0) {
+          goNextRef.current();
+        } else {
+          goPreviousRef.current();
+        }
+      }
     };
 
     const handleGestureStart = (event: Event) => {
@@ -2356,11 +2487,13 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
   }, [dimensions.height, dimensions.width, document, getBook, readerDisplay]);
 
   const canZoomOut = zoom > 1;
-  const canZoomIn = true;
+  const canZoomIn = zoom < MAX_PDF_ZOOM;
   const canGoPrevious = currentPage > 1 || Boolean(onPreviousBoundary);
   const canGoNext = currentPage < pageCount || Boolean(onNextBoundary);
   const renderScale = PDF_STABLE_RENDER_SCALE;
-  const renderWindow = zoom > 1 ? 6 : 10;
+  // Keep renderWindow constant across zoom levels so crossing 100% never
+  // unmounts/remounts PDF canvases mid-zoom (which caused visible hiccups).
+  const renderWindow = 6;
   const textLayerWindow = readerDisplay === 'single' ? 1 : 2;
   const isZoomed = zoom > 1;
   const zoomedWidth = Math.round(effectiveDimensions.width * zoom);
@@ -2375,20 +2508,39 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
     : 'border-white/10 bg-black/20 text-white/45 hover:border-white/20 hover:bg-black/35 hover:text-white/85 md:border-white/15 md:bg-black/25 md:text-white/55 md:hover:border-white/25 md:hover:bg-black/40 md:hover:text-white/90';
   const navButtonBaseClass = `fixed top-1/2 z-[10060] flex h-16 w-8 -translate-y-1/2 items-center justify-center border-y shadow-none backdrop-blur-md transition-all disabled:pointer-events-none disabled:opacity-0 md:h-11 md:w-11 md:rounded-full md:border md:shadow-lg md:disabled:pointer-events-auto md:disabled:cursor-not-allowed md:disabled:opacity-20 ${navButtonToneClass}`;
 
-  useEffect(() => {
-    const wasZoomed = wasZoomedRef.current;
-    wasZoomedRef.current = shouldCenterZoomedReader;
-    const layoutKey = `${currentPage}:${effectiveDimensions.width}:${effectiveDimensions.height}:${zoom}`;
-    const shouldCenterForLayout = shouldCenterZoomedReader && centeredMobileLayoutKeyRef.current !== layoutKey;
-    if (!shouldCenterZoomedReader || (wasZoomed && !shouldCenterForLayout) || !shellRef.current) return;
-    centeredMobileLayoutKeyRef.current = layoutKey;
+  React.useLayoutEffect(() => {
+    const shell = shellRef.current;
+    const pageWrapper = pageWrapperRef.current;
+    const anchor = pendingZoomAnchorRef.current;
+    pendingZoomAnchorRef.current = null;
 
-    window.requestAnimationFrame(() => {
-      const shell = shellRef.current;
-      if (!shell) return;
-      shell.scrollLeft = Math.max(0, (shell.scrollWidth - shell.clientWidth) / 2);
-    });
-  }, [shouldCenterZoomedReader, currentPage, effectiveDimensions.width, effectiveDimensions.height, zoom]);
+    if (!shell || !pageWrapper) return;
+    if (zoom <= 1) {
+      shell.scrollLeft = 0;
+      shell.scrollTop = 0;
+      return;
+    }
+
+    if (anchor) {
+      const shellRect = shell.getBoundingClientRect();
+      const pageRect = pageWrapper.getBoundingClientRect();
+      const maxScrollLeft = Math.max(0, shell.scrollWidth - shell.clientWidth);
+      const maxScrollTop = Math.max(0, shell.scrollHeight - shell.clientHeight);
+      const dx = (pageRect.left + anchor.fx * pageRect.width) - (shellRect.left + anchor.offsetX);
+      const dy = (pageRect.top + anchor.fy * pageRect.height) - (shellRect.top + anchor.offsetY);
+      if (Math.abs(dx) >= 0.5) {
+        shell.scrollLeft = Math.max(0, Math.min(maxScrollLeft, shell.scrollLeft + dx));
+      }
+      if (Math.abs(dy) >= 0.5) {
+        shell.scrollTop = Math.max(0, Math.min(maxScrollTop, shell.scrollTop + dy));
+      }
+      return;
+    }
+
+    // Fallback when zooming without an explicit anchor: center both axes.
+    shell.scrollLeft = Math.max(0, (shell.scrollWidth - shell.clientWidth) / 2);
+    shell.scrollTop = Math.max(0, (shell.scrollHeight - shell.clientHeight) / 2);
+  }, [zoom, readerDisplay, effectiveDimensions.width, effectiveDimensions.height]);
 
   const goPrevious = useCallback(() => {
     const currentSafePage = normalizePageNumber(currentPageRef.current, pageCount);
@@ -2517,6 +2669,10 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
     }));
     setPendingTextSelection(null);
   }, [highlightColor]);
+
+  const handlePdfClearTextSelection = useCallback(() => {
+    clearPendingPdfSelection(true);
+  }, [clearPendingPdfSelection]);
 
   const handlePdfTextSelection = useCallback((selection: PdfPendingTextSelection) => {
     if (studyPanelOpen && annotationTool === 'highlight') {
@@ -2832,13 +2988,17 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
   }, [currentPage, goToPage, removeTextHighlight, setStudyPanelOpen, studyAction, toggleSavedPage]);
 
   const adjustZoom = useCallback((direction: 'in' | 'out') => {
-    setZoom((currentZoom) => {
-      const nextZoom = direction === 'in' ? currentZoom + 0.25 : currentZoom - 0.25;
-      return clampZoom(nextZoom);
+    scheduleZoom((currentZoom) => {
+      const step = currentZoom >= 2 ? 0.5 : 0.25;
+      const raw = direction === 'in' ? currentZoom + step : currentZoom - step;
+      return Math.round(raw / 0.25) * 0.25;
     });
-  }, []);
+  }, [scheduleZoom]);
 
   const resetZoom = useCallback(() => {
+    pendingZoomAnchorRef.current = null;
+    pendingZoomRef.current = 1;
+    zoomRef.current = 1;
     setZoom(1);
   }, []);
 
@@ -2852,6 +3012,11 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
       // Ignore hover peels when Turn.js is between internal states.
     }
   }, [getBook]);
+
+  useEffect(() => {
+    goPreviousRef.current = goPrevious;
+    goNextRef.current = goNext;
+  }, [goNext, goPrevious]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -2883,6 +3048,122 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [adjustZoom, goNext, goPrevious, pdfSpeechStatus, resetZoom, stopPdfSpeech]);
+
+  useEffect(() => {
+    const handleSpaceDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space') return;
+      const target = event.target as HTMLElement | null;
+      const tagName = target?.tagName.toLowerCase();
+      if (target?.isContentEditable || tagName === 'input' || tagName === 'textarea' || tagName === 'select') return;
+      if (zoomRef.current > 1) {
+        event.preventDefault();
+        setSpacePanHeld(true);
+      }
+    };
+    const handleSpaceUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space') {
+        setSpacePanHeld(false);
+      }
+    };
+    const handleBlur = () => setSpacePanHeld(false);
+
+    window.addEventListener('keydown', handleSpaceDown);
+    window.addEventListener('keyup', handleSpaceUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleSpaceDown);
+      window.removeEventListener('keyup', handleSpaceUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, []);
+
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) return;
+
+    const shouldPanForEvent = (event: MouseEvent | PointerEvent) => {
+      if (zoomRef.current <= 1) return false;
+      if ('pointerType' in event && event.pointerType === 'touch') return false;
+
+      const target = event.target as HTMLElement | null;
+      const isMiddleButton = event.button === 1;
+      const isLeftButton = event.button === 0;
+      const isInteractiveControl = Boolean(target?.closest('button, a, input, textarea, select, [data-pdf-selection-popover], [data-pdf-speech-pill]'));
+      if (isInteractiveControl && !isMiddleButton) return false;
+
+      const isTextLayerTarget = Boolean(target?.closest('.bit-pdf-text-layer'));
+      const isAnnotationTarget = Boolean(target?.closest('[data-pdf-annotation]'));
+
+      return isMiddleButton || (isLeftButton && (
+        spacePanHeld
+        || annotationTool === 'pan'
+        || (annotationTool === 'select' && !isAnnotationTarget)
+        || (annotationTool !== 'highlight' && !isTextLayerTarget && !isAnnotationTarget)
+      ));
+    };
+
+    const handleCaptureMouseDown = (event: MouseEvent) => {
+      if (!shouldPanForEvent(event)) return;
+      // Block Turn.js jQuery mousedown handlers from hijacking the drag.
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    const handleCapturePointerDown = (event: PointerEvent) => {
+      if (!shouldPanForEvent(event)) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      panDragRef.current = {
+        startX: event.clientX,
+        startY: event.clientY,
+        scrollLeft: shell.scrollLeft,
+        scrollTop: shell.scrollTop,
+        pointerId: event.pointerId,
+      };
+      setIsPanning(true);
+    };
+
+    const handleWindowPointerMove = (event: PointerEvent) => {
+      const drag = panDragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+
+      event.preventDefault();
+      shell.scrollLeft = drag.scrollLeft - (event.clientX - drag.startX);
+      shell.scrollTop = drag.scrollTop - (event.clientY - drag.startY);
+    };
+
+    const handleWindowPointerUp = (event: PointerEvent) => {
+      const drag = panDragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+
+      panDragRef.current = null;
+      setIsPanning(false);
+    };
+
+    const handleCaptureAuxClick = (event: MouseEvent) => {
+      if (event.button === 1 && zoomRef.current > 1) {
+        event.preventDefault();
+      }
+    };
+
+    shell.addEventListener('mousedown', handleCaptureMouseDown, true);
+    shell.addEventListener('auxclick', handleCaptureAuxClick, true);
+    shell.addEventListener('pointerdown', handleCapturePointerDown, true);
+    window.addEventListener('pointermove', handleWindowPointerMove, { passive: false });
+    window.addEventListener('pointerup', handleWindowPointerUp);
+    window.addEventListener('pointercancel', handleWindowPointerUp);
+
+    return () => {
+      shell.removeEventListener('mousedown', handleCaptureMouseDown, true);
+      shell.removeEventListener('auxclick', handleCaptureAuxClick, true);
+      shell.removeEventListener('pointerdown', handleCapturePointerDown, true);
+      window.removeEventListener('pointermove', handleWindowPointerMove);
+      window.removeEventListener('pointerup', handleWindowPointerUp);
+      window.removeEventListener('pointercancel', handleWindowPointerUp);
+    };
+  }, [annotationTool, loading, document, spacePanHeld]);
 
   if (loading) {
     return (
@@ -2952,7 +3233,7 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
       <div
         ref={shellRef}
         data-pdf-reader-shell
-        className={`scrollbar-hide relative flex min-h-0 flex-1 overscroll-contain ${pdfTextSelectionEnabled ? '' : 'touch-none'} ${isZoomed ? 'items-start justify-start overflow-auto' : 'items-center justify-center overflow-hidden'} px-4 py-6 md:px-10 md:py-8`}
+        className={`relative flex min-h-0 flex-1 scroll-auto overscroll-contain ${pdfTextSelectionEnabled && !spacePanHeld ? '' : 'touch-none'} ${isZoomed ? 'items-start justify-start overflow-auto' : 'items-center justify-center overflow-hidden'} ${isPanning ? 'cursor-grabbing select-none' : isZoomed && (spacePanHeld || annotationTool === 'pan' || annotationTool === 'select') ? 'cursor-grab' : ''} px-4 py-6 md:px-10 md:py-8`}
       >
         <button
           type="button"
@@ -2978,12 +3259,13 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
         <div
           className={`bit-turn-stage relative z-0 flex min-h-full w-full ${isZoomed ? 'items-start justify-center' : 'items-center justify-center'}`}
           style={{
-            contain: 'layout paint',
+            contain: 'layout',
             minWidth: isZoomed ? `${zoomedWidth + 96}px` : undefined,
             minHeight: isZoomed ? `${zoomedHeight + 96}px` : undefined,
           }}
         >
           <div
+            ref={pageWrapperRef}
             className="relative"
             style={{
               width: isZoomed ? `${zoomedWidth}px` : `${effectiveDimensions.width}px`,
@@ -3027,6 +3309,7 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
                   searchWholeWord={Boolean(searchRequest?.wholeWord)}
                   currentHighlightColor={highlightColor}
                   onTextSelection={handlePdfTextSelection}
+                  onClearTextSelection={handlePdfClearTextSelection}
                   onAddTextAnnotation={addTextAnnotation}
                   onAddInkAnnotation={addInkAnnotation}
                   onSelectAnnotation={setSelectedAnnotationId}
@@ -3073,6 +3356,7 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
                         searchWholeWord={Boolean(searchRequest?.wholeWord)}
                         currentHighlightColor={highlightColor}
                         onTextSelection={handlePdfTextSelection}
+                        onClearTextSelection={handlePdfClearTextSelection}
                         onAddTextAnnotation={addTextAnnotation}
                         onAddInkAnnotation={addInkAnnotation}
                         onSelectAnnotation={setSelectedAnnotationId}
@@ -3307,6 +3591,7 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
         <div className="relative z-[10055] border-t border-bit-border/55 bg-bit-panel/55 px-3 py-2 shadow-[0_-12px_30px_rgba(0,0,0,0.14)] backdrop-blur-xl md:px-6">
           <div className="scrollbar-hide flex items-center gap-2 overflow-x-auto">
             {[
+              { id: 'pan' as const, label: 'Pan', icon: Hand },
               { id: 'highlight' as const, label: 'Highlight', icon: Highlighter },
               { id: 'select' as const, label: 'Select', icon: MousePointer2 },
               { id: 'text' as const, label: 'Text', icon: Type },
@@ -3498,9 +3783,16 @@ const PDFFlipBook: React.FC<PDFFlipBookProps> = ({
             >
               <ZoomOut size={14} />
             </button>
-            <span className="min-w-9 text-center text-[10px] font-mono font-bold text-bit-muted sm:min-w-10">
+            <button
+              type="button"
+              onClick={resetZoom}
+              disabled={!canZoomOut}
+              className="min-w-9 rounded-full px-1 text-center text-[10px] font-mono font-bold text-bit-muted transition-colors hover:bg-bit-panel hover:text-bit-accent disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-bit-muted sm:min-w-10"
+              aria-label="Reset zoom to 100%"
+              title={canZoomOut ? 'Reset zoom to 100% (0)' : 'Zoom level'}
+            >
               {Math.round(zoom * 100)}%
-            </span>
+            </button>
             <button
               type="button"
               onClick={() => adjustZoom('in')}

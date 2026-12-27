@@ -12,12 +12,13 @@ import { getBookDownloadOptions } from '@/lib/downloads';
 import { getAccessMode } from '@/lib/access';
 import { PDF_BACKGROUND_PRESETS, PDF_HIGHLIGHT_COLOR_PRESETS } from '@/lib/pdf-reader-presets';
 import { readPdfBackgroundPreset, readPdfHighlightColor } from '@/lib/pdf-reader-storage';
-import { saveBook } from '@/lib/local-user';
+import { saveBook, toggleSavedBook, useLocalUserState } from '@/lib/local-user';
 import { fetchYoBookGradeAudio, getYoBookAudioSubjectForBook } from '@/services/bookService';
 import { getPreferredSpeechVoiceURI, getSpeechSegments, getSpeechVoiceDisplayName, getSpeechWordAtBoundary, speakUtterance, type TextToSpeechStatus } from '@/lib/speech';
 import { readReaderEntry, writeReaderEntry } from '@/lib/storage-manager';
 import { applyReaderSearch, setReaderSearchActiveMark, splitReaderSearchSnippet, unwrapReaderSearchMatches } from '@/lib/reader-search';
-import { fetchDictionaryEntries, getDictionaryLanguageForQuery, type DictionaryEntry } from '@/services/dictionaryLookupService';
+import { fetchDictionaryEntries, getDictionaryLanguageForQuery, normalizeDictionaryQuery, type DictionaryEntry } from '@/services/dictionaryLookupService';
+import { normalizeNepaliTextToUnicode } from '@/lib/nepali-unicode';
 
 interface ReaderProps {
   book: Book;
@@ -497,6 +498,8 @@ const applyExternalReaderBackground = (frameDocument: Document | undefined, pres
 };
 
 const Reader: React.FC<ReaderProps> = ({ book, onClose, isMinimized = false, onToggleMinimize }) => {
+  const { state: localUserState } = useLocalUserState();
+  const isBookSaved = localUserState.savedBooks.some((entry) => entry.id === book.id);
   const [content, setContent] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [chapter, setChapter] = useState(1);
@@ -744,11 +747,13 @@ const Reader: React.FC<ReaderProps> = ({ book, onClose, isMinimized = false, onT
     setLookupPanel(null);
   }, []);
   const lookupSelectedWord = useCallback((rawText: string) => {
-    const text = rawText.replace(/\s+/g, ' ').trim();
-    if (!text) return;
-    const query = getDictionaryLanguageForQuery(text)
-      ? text
-      : text.match(/[\p{L}\p{N}'-]+/u)?.[0] || '';
+    const normalizedInput = normalizeNepaliTextToUnicode(rawText).replace(/\s+/g, ' ').trim();
+    if (!normalizedInput) return;
+    const cleaned = normalizeDictionaryQuery(normalizedInput);
+    const devanagariWord = cleaned.match(/[\u0900-\u097F]+/u)?.[0] || '';
+    const query = getDictionaryLanguageForQuery(cleaned)
+      ? cleaned
+      : (devanagariWord || cleaned.match(/[\p{L}\p{N}'-]+/u)?.[0] || '');
     if (!getDictionaryLanguageForQuery(query)) return;
 
     lookupControllerRef.current?.abort();
@@ -1637,12 +1642,34 @@ const Reader: React.FC<ReaderProps> = ({ book, onClose, isMinimized = false, onT
             <span className="hidden sm:block text-[10px] font-mono font-bold text-bit-text tracking-widest uppercase">close</span>
           </button>
           <div className="hidden min-w-0 sm:block">
-            <h2 className="max-w-[200px] line-clamp-1 font-display font-semibold tracking-tight text-bit-text md:max-w-md">{book.title}</h2>
+            <div className="flex items-center gap-2">
+              <h2 className="max-w-[200px] line-clamp-1 font-display font-semibold tracking-tight text-bit-text md:max-w-md">{book.title}</h2>
+              <button
+                type="button"
+                onClick={() => toggleSavedBook(book)}
+                className={`shrink-0 rounded-lg p-1.5 transition-colors ${isBookSaved ? 'text-bit-accent hover:bg-bit-accent/10' : 'text-bit-muted hover:bg-bit-panel hover:text-bit-text'}`}
+                title={isBookSaved ? 'Remove bookmark' : 'Bookmark this book'}
+                aria-label={isBookSaved ? 'Remove bookmark' : 'Bookmark this book'}
+                aria-pressed={isBookSaved}
+              >
+                <Bookmark size={16} className={isBookSaved ? 'fill-current' : ''} />
+              </button>
+            </div>
             <div className="flex items-center gap-2">
               <Zap size={10} className="text-bit-accent" />
               <p className="text-[9px] font-mono font-bold uppercase tracking-widest text-bit-accent/60">Sector_ID: {book.id.substring(0, 8)}</p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => toggleSavedBook(book)}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors sm:hidden ${isBookSaved ? 'border-bit-accent/40 bg-bit-accent/10 text-bit-accent' : 'border-bit-border bg-bit-panel/50 text-bit-muted hover:text-bit-text'}`}
+            title={isBookSaved ? 'Remove bookmark' : 'Bookmark this book'}
+            aria-label={isBookSaved ? 'Remove bookmark' : 'Bookmark this book'}
+            aria-pressed={isBookSaved}
+          >
+            <Bookmark size={16} className={isBookSaved ? 'fill-current' : ''} />
+          </button>
         </div>
 
         <div className="flex shrink-0 items-center gap-2 sm:gap-6">
@@ -2741,15 +2768,26 @@ const Reader: React.FC<ReaderProps> = ({ book, onClose, isMinimized = false, onT
                       <div className="mt-3 space-y-3">
                         {entry.meanings.slice(0, 3).map((meaning, meaningIndex) => (
                           <section key={`${meaning.partOfSpeech}-${meaningIndex}`} className="border-t border-bit-border/70 pt-3">
-                            <p className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-bit-accent">{meaning.partOfSpeech}</p>
-                            <ol className="mt-2 space-y-2">
-                              {meaning.definitions.slice(0, 3).map((definition, definitionIndex) => (
-                                <li key={`${definition.definition}-${definitionIndex}`} className="text-sm leading-7 text-bit-muted">
-                                  <span className="mr-2 font-mono text-[10px] text-bit-accent">{definitionIndex + 1}.</span>
-                                  <span className="text-bit-text">{definition.definition}</span>
-                                  {definition.example && (
-                                    <p className="mt-1 pl-6 text-xs italic leading-6 text-bit-muted">&ldquo;{definition.example}&rdquo;</p>
-                                  )}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-md bg-bit-accent/10 px-2 py-0.5 text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-bit-accent">
+                                {meaning.partOfSpeech}
+                              </span>
+                              {meaning.etymology && (
+                                <span className="text-xs text-bit-muted">Origin: {meaning.etymology}</span>
+                              )}
+                            </div>
+                            <ol className="mt-2.5 space-y-2.5">
+                              {meaning.definitions.slice(0, 4).map((definition, definitionIndex) => (
+                                <li key={`${definition.definition}-${definitionIndex}`} className="flex items-start gap-2.5 text-sm leading-7 text-bit-muted">
+                                  <span className="mt-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-bit-accent/25 bg-bit-accent/10 font-mono text-[10px] font-bold text-bit-accent tabular-nums">
+                                    {definitionIndex + 1}
+                                  </span>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-bit-text">{definition.definition}</p>
+                                    {definition.example && (
+                                      <p className="mt-1 border-l-2 border-bit-accent/30 pl-2.5 text-xs italic leading-6 text-bit-muted">&ldquo;{definition.example}&rdquo;</p>
+                                    )}
+                                  </div>
                                 </li>
                               ))}
                             </ol>

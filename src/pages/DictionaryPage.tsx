@@ -29,7 +29,7 @@ const DictionaryPage: React.FC<DictionaryPageProps> = ({ onBack }) => {
 
         <EnglishDictionaryPanel
           autoFocus
-          className="min-h-[calc(100svh-10rem)] bg-[linear-gradient(180deg,rgba(var(--bit-accent-rgb),0.045),rgba(var(--bit-panel),0.22))]"
+          showBrowseByLetter
           eyebrow="Dictionary"
           heading="Find the word you need."
           description="Search English words with dictionaryapi.dev or Nepali-script words with Yo Shabdakosh."

@@ -1,9 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, BookOpenText, Loader2, Search, Volume2 } from 'lucide-react';
 import { fetchDictionaryEntries, getDictionaryLanguageForQuery, type DictionaryEntry } from '@/services/dictionaryLookupService';
+import { fetchEnglishWordsByLetter } from '@/services/englishDictionaryService';
+import { fetchNepaliLettersMeta, fetchNepaliWordsByLetter } from '@/services/nepaliDictionaryService';
 
 const SAMPLE_WORD = 'hello';
 const QUICK_WORDS = ['hello', 'knowledge', 'river', 'पुस्तक', 'ज्ञान', 'नदी'];
+
+const ENGLISH_VOWELS = ['A', 'E', 'I', 'O', 'U'];
+const ENGLISH_CONSONANTS = ['B', 'C', 'D', 'F', 'G', 'H', 'J', 'K', 'L', 'M', 'N', 'P', 'Q', 'R', 'S', 'T', 'V', 'W', 'X', 'Y', 'Z'];
+
+const NEPALI_VOWELS = ['अ', 'आ', 'इ', 'ई', 'उ', 'ऊ', 'ऋ', 'ए', 'ऐ', 'ओ', 'औ', 'अँ', 'अं', 'अः'];
+const NEPALI_CONSONANTS = [
+  'क', 'ख', 'ग', 'घ', 'ङ',
+  'च', 'छ', 'ज', 'झ', 'ञ',
+  'ट', 'ठ', 'ड', 'ढ', 'ण',
+  'त', 'थ', 'द', 'ध', 'न',
+  'प', 'फ', 'ब', 'भ', 'म',
+  'य', 'र', 'ल', 'व',
+  'श', 'ष', 'स', 'ह',
+  'क्ष', 'त्र', 'ज्ञ', 'श्र', 'ॐ',
+];
+
+const INITIAL_BROWSE_LIMIT = 48;
 
 interface EnglishDictionaryPanelProps {
   className?: string;
@@ -13,6 +32,7 @@ interface EnglishDictionaryPanelProps {
   initialWord?: string;
   autoFocus?: boolean;
   hero?: boolean;
+  showBrowseByLetter?: boolean;
 }
 
 const EnglishDictionaryPanel: React.FC<EnglishDictionaryPanelProps> = ({
@@ -23,24 +43,96 @@ const EnglishDictionaryPanel: React.FC<EnglishDictionaryPanelProps> = ({
   initialWord = SAMPLE_WORD,
   autoFocus = false,
   hero = false,
+  showBrowseByLetter = false,
 }) => {
   const [word, setWord] = useState(initialWord);
   const [entries, setEntries] = useState<DictionaryEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [error, setError] = useState('');
+  const [browseLanguage, setBrowseLanguage] = useState<'english' | 'nepali'>('english');
+  const [selectedLetter, setSelectedLetter] = useState<string | null>(null);
+  const [browseWords, setBrowseWords] = useState<string[]>([]);
+  const [browseLoading, setBrowseLoading] = useState(false);
+  const [browseError, setBrowseError] = useState('');
+  const [browseFilter, setBrowseFilter] = useState('');
+  const [browseLimit, setBrowseLimit] = useState(INITIAL_BROWSE_LIMIT);
+  const [nepaliLetterCounts, setNepaliLetterCounts] = useState<Record<string, number>>({});
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+  const browseControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (autoFocus) {
       inputRef.current?.focus();
     }
 
+    if (showBrowseByLetter) {
+      void fetchNepaliLettersMeta().then(({ counts, prefixCounts }) => {
+        setNepaliLetterCounts({ ...counts, ...prefixCounts });
+      });
+    }
+
     return () => {
       audioRef.current?.pause();
+      browseControllerRef.current?.abort();
     };
-  }, [autoFocus]);
+  }, [autoFocus, showBrowseByLetter]);
+
+  const handleSelectLetter = async (language: 'english' | 'nepali', letter: string) => {
+    browseControllerRef.current?.abort();
+    const controller = new AbortController();
+    browseControllerRef.current = controller;
+
+    setBrowseLanguage(language);
+    setSelectedLetter(letter);
+    setBrowseFilter('');
+    setBrowseLimit(INITIAL_BROWSE_LIMIT);
+    setBrowseLoading(true);
+    setBrowseError('');
+
+    try {
+      const words = language === 'nepali'
+        ? await fetchNepaliWordsByLetter(letter, controller.signal)
+        : await fetchEnglishWordsByLetter(letter, controller.signal);
+      if (controller.signal.aborted) return;
+      setBrowseWords(words);
+    } catch {
+      if (controller.signal.aborted) return;
+      setBrowseWords([]);
+      setBrowseError('Could not load words for this letter right now.');
+    } finally {
+      if (!controller.signal.aborted) {
+        setBrowseLoading(false);
+      }
+    }
+  };
+
+  const handleBrowseLanguageChange = (language: 'english' | 'nepali') => {
+    if (language === browseLanguage) return;
+    browseControllerRef.current?.abort();
+    setBrowseLanguage(language);
+    setSelectedLetter(null);
+    setBrowseWords([]);
+    setBrowseFilter('');
+    setBrowseError('');
+    setBrowseLimit(INITIAL_BROWSE_LIMIT);
+  };
+
+  const handleBrowseWordClick = (nextWord: string) => {
+    setWord(nextWord);
+    void lookupWord(nextWord);
+    resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+
+  const filteredBrowseWords = browseFilter.trim()
+    ? browseWords.filter((item) => item.toLowerCase().includes(browseFilter.trim().toLowerCase()))
+    : browseWords;
+  const visibleBrowseWords = filteredBrowseWords.slice(0, browseLimit);
+  const hasMoreBrowseWords = filteredBrowseWords.length > browseLimit;
+  const activeVowels = browseLanguage === 'nepali' ? NEPALI_VOWELS : ENGLISH_VOWELS;
+  const activeConsonants = browseLanguage === 'nepali' ? NEPALI_CONSONANTS : ENGLISH_CONSONANTS;
 
   const lookupWord = async (nextWord: string) => {
     const trimmed = nextWord.trim();
@@ -85,7 +177,7 @@ const EnglishDictionaryPanel: React.FC<EnglishDictionaryPanelProps> = ({
   };
 
   return (
-    <section className={`rounded-[2rem] border border-bit-border bg-bit-panel/30 p-5 shadow-sm md:p-7 ${className}`}>
+    <section className={`${hero ? 'py-2 md:py-4' : 'rounded-2xl border border-bit-border bg-bit-panel/25 p-5 md:p-6'} ${className}`}>
       <div className={`flex flex-col gap-4 ${hero ? 'items-center text-center' : 'sm:flex-row sm:items-start sm:justify-between'}`}>
         <div className={`flex items-start gap-3 ${hero ? 'max-w-3xl flex-col items-center' : ''}`}>
           <div className={`flex shrink-0 items-center justify-center border border-bit-accent/15 bg-bit-accent/10 text-bit-accent ${hero ? 'h-12 w-12 rounded-2xl' : 'h-11 w-11 rounded-xl'}`}>
@@ -111,9 +203,9 @@ const EnglishDictionaryPanel: React.FC<EnglishDictionaryPanelProps> = ({
         )}
       </div>
 
-      <form onSubmit={handleLookup} className={`mx-auto flex flex-col gap-3 rounded-2xl border border-bit-border bg-bit-bg/50 p-3 shadow-sm sm:flex-row sm:items-center ${hero ? 'mt-8 max-w-3xl' : 'mt-5'}`}>
+      <form onSubmit={handleLookup} className={`mx-auto flex flex-col gap-2.5 sm:flex-row sm:items-center ${hero ? 'mt-8 max-w-2xl' : 'mt-5'}`}>
         <label htmlFor="english-dictionary-word" className="sr-only">Dictionary word</label>
-        <div className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-bit-border bg-bit-panel/30 px-3 ${hero ? 'py-3' : 'py-2'}`}>
+        <div className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-bit-border bg-bit-panel/35 px-3.5 transition-colors focus-within:border-bit-accent/60 ${hero ? 'h-12' : 'h-10'}`}>
           <Search size={hero ? 18 : 16} className="shrink-0 text-bit-accent" />
           <input
             ref={inputRef}
@@ -128,7 +220,7 @@ const EnglishDictionaryPanel: React.FC<EnglishDictionaryPanelProps> = ({
         <button
           type="submit"
           disabled={loading || word.trim().length === 0}
-          className={`inline-flex items-center justify-center gap-2 rounded-xl bg-bit-accent px-5 text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-white shadow-sm transition-all hover:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 ${hero ? 'h-12' : 'h-10'}`}
+          className={`inline-flex items-center justify-center gap-2 rounded-xl bg-bit-accent px-5 text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-white transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 ${hero ? 'h-12' : 'h-10'}`}
         >
           {loading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
           Search
@@ -148,24 +240,24 @@ const EnglishDictionaryPanel: React.FC<EnglishDictionaryPanelProps> = ({
         ))}
       </div>
 
-      <div className={`mx-auto mt-6 rounded-2xl border border-bit-border bg-bit-bg/30 p-4 ${hero ? 'max-w-4xl' : ''}`}>
+      <div ref={resultsRef} className={`mx-auto mt-8 border-t border-bit-border/70 pt-6 ${hero ? 'max-w-3xl' : ''}`}>
         {error ? (
           <div className="flex gap-3 text-sm leading-7 text-red-400">
             <AlertCircle size={17} className="mt-1 shrink-0" />
             <span>{error}</span>
           </div>
         ) : loading ? (
-          <div className="flex min-h-32 items-center justify-center gap-3 text-sm text-bit-muted">
+          <div className="flex min-h-24 items-center justify-center gap-3 text-sm text-bit-muted">
             <Loader2 size={18} className="animate-spin text-bit-accent" />
             Searching dictionary...
           </div>
         ) : entries.length > 0 ? (
-          <div className="space-y-5">
+          <div className="divide-y divide-bit-border/70">
             {entries.map((entry, entryIndex) => (
-              <article key={`${entry.word}-${entryIndex}`} className="rounded-xl border border-bit-border bg-bit-panel/35 p-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-2xl font-display font-bold text-bit-text">{entry.word}</h3>
+              <article key={`${entry.word}-${entryIndex}`} className="py-5 first:pt-0 last:pb-0">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h3 className="text-2xl font-display font-bold text-bit-text sm:text-3xl">{entry.word}</h3>
                     {entry.audio && (
                       <button
                         type="button"
@@ -177,34 +269,55 @@ const EnglishDictionaryPanel: React.FC<EnglishDictionaryPanelProps> = ({
                         <Volume2 size={15} />
                       </button>
                     )}
-                  </div>
-                  <div>
                     {entry.phonetic && (
-                      <p className="mt-1 text-sm text-bit-muted">{entry.phonetic}</p>
+                      <p className="font-mono text-xs text-bit-muted">{entry.phonetic}</p>
                     )}
                   </div>
+                  <span className="rounded-full border border-bit-accent/20 bg-bit-accent/10 px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-bit-accent">
+                    {entry.language === 'nepali' ? 'नेपाली' : 'English'}
+                  </span>
                 </div>
 
-                <div className="mt-4 space-y-4">
-                  {entry.meanings.slice(0, 4).map((meaning) => (
-                    <section key={meaning.partOfSpeech} className="border-t border-bit-border/70 pt-4">
-                      <p className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-bit-accent">{meaning.partOfSpeech}</p>
+                <div className="mt-5 space-y-5">
+                  {entry.meanings.map((meaning, meaningIndex) => (
+                    <section key={`${meaning.partOfSpeech}-${meaningIndex}`} className="border-t border-bit-border/70 pt-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-bit-accent/10 px-2 py-0.5 text-[11px] font-mono font-bold uppercase tracking-[0.14em] text-bit-accent">
+                          {meaning.partOfSpeech}
+                        </span>
+                        {meaning.etymology && (
+                          <span className="text-xs text-bit-muted">Origin: {meaning.etymology}</span>
+                        )}
+                      </div>
                       <ol className="mt-3 space-y-3">
                         {meaning.definitions.map((definition, index) => (
-                          <li key={`${definition.definition}-${index}`} className="text-sm leading-7 text-bit-muted">
-                            <span className="mr-2 font-mono text-[10px] text-bit-accent">{index + 1}.</span>
-                            <span className="text-bit-text">{definition.definition}</span>
-                            {definition.example && (
-                              <p className="mt-1 pl-6 text-xs italic leading-6 text-bit-muted">"{definition.example}"</p>
-                            )}
-                            {meaning.etymology && (
-                              <p className="mt-2 pl-6 text-xs leading-6 text-bit-muted">Origin: {meaning.etymology}</p>
-                            )}
-                            {definition.synonyms.length > 0 && (
-                              <p className="mt-2 pl-6 text-xs leading-6 text-bit-muted">
-                                Synonyms: {definition.synonyms.slice(0, 6).join(', ')}
-                              </p>
-                            )}
+                          <li key={`${definition.definition}-${index}`} className="flex items-start gap-3 text-sm leading-7 text-bit-muted">
+                            <span className="mt-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-bit-accent/25 bg-bit-accent/10 font-mono text-[10px] font-bold text-bit-accent tabular-nums">
+                              {index + 1}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-bit-text">{definition.definition}</p>
+                              {definition.example && (
+                                <p className="mt-1.5 border-l-2 border-bit-accent/30 pl-3 text-xs italic leading-6 text-bit-muted">
+                                  &ldquo;{definition.example}&rdquo;
+                                </p>
+                              )}
+                              {definition.synonyms.length > 0 && (
+                                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                  <span className="mr-1 text-[10px] font-mono uppercase tracking-[0.16em] text-bit-muted/80">Synonyms:</span>
+                                  {definition.synonyms.slice(0, 6).map((synonym) => (
+                                    <button
+                                      key={synonym}
+                                      type="button"
+                                      onClick={() => handleQuickWord(synonym)}
+                                      className="rounded-full border border-bit-border bg-bit-bg/40 px-2.5 py-0.5 text-xs text-bit-text transition-colors hover:border-bit-accent/40 hover:text-bit-accent"
+                                    >
+                                      {synonym}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
                           </li>
                         ))}
                       </ol>
@@ -226,6 +339,169 @@ const EnglishDictionaryPanel: React.FC<EnglishDictionaryPanelProps> = ({
           </div>
         )}
       </div>
+
+      {showBrowseByLetter && (
+        <div className={`mx-auto mt-10 border-t border-bit-border/70 pt-8 ${hero ? 'max-w-3xl' : ''}`}>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-bit-accent">Browse by letter</p>
+              <p className="mt-1 text-sm text-bit-muted">
+                {browseLanguage === 'nepali'
+                  ? 'Explore Nepali words by स्वरवर्ण (vowels) and व्यञ्जनवर्ण (consonants).'
+                  : 'Explore English words by vowels and consonants.'}
+              </p>
+            </div>
+            <div className="inline-flex w-fit rounded-xl border border-bit-border bg-bit-panel/40 p-1">
+              <button
+                type="button"
+                onClick={() => handleBrowseLanguageChange('english')}
+                className={`rounded-lg px-3.5 py-1.5 text-[11px] font-mono font-bold uppercase tracking-[0.14em] transition-all ${browseLanguage === 'english' ? 'bg-bit-accent text-white shadow-sm' : 'text-bit-muted hover:text-bit-text'}`}
+                aria-pressed={browseLanguage === 'english'}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                onClick={() => handleBrowseLanguageChange('nepali')}
+                className={`rounded-lg px-3.5 py-1.5 text-[11px] font-mono font-bold uppercase tracking-[0.14em] transition-all ${browseLanguage === 'nepali' ? 'bg-bit-accent text-white shadow-sm' : 'text-bit-muted hover:text-bit-text'}`}
+                aria-pressed={browseLanguage === 'nepali'}
+              >
+                नेपाली
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-5 space-y-4">
+            <div>
+              <p className="mb-2 text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-bit-muted">
+                {browseLanguage === 'nepali' ? 'स्वरवर्ण · Vowels' : 'Vowels'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {activeVowels.map((letter) => {
+                  const isActive = selectedLetter === letter;
+                  const count = browseLanguage === 'nepali' ? nepaliLetterCounts[letter] : undefined;
+                  return (
+                    <button
+                      key={`${browseLanguage}-v-${letter}`}
+                      type="button"
+                      onClick={() => void handleSelectLetter(browseLanguage, letter)}
+                      title={typeof count === 'number' ? `${letter} · ${count.toLocaleString()} words` : letter}
+                      className={`inline-flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-all ${isActive ? 'border-bit-accent bg-bit-accent text-white shadow-sm' : 'border-bit-border bg-bit-panel/35 text-bit-text hover:border-bit-accent/45 hover:text-bit-accent'}`}
+                      aria-pressed={isActive}
+                    >
+                      <span>{letter}</span>
+                      {typeof count === 'number' && (
+                        <span className={`font-mono text-[9px] tabular-nums ${isActive ? 'text-white/80' : 'text-bit-muted/70'}`}>
+                          {count >= 1000 ? `${(count / 1000).toFixed(1)}k` : count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-2 text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-bit-muted">
+                {browseLanguage === 'nepali' ? 'व्यञ्जनवर्ण · Consonants' : 'Consonants'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {activeConsonants.map((letter) => {
+                  const isActive = selectedLetter === letter;
+                  const count = browseLanguage === 'nepali' ? nepaliLetterCounts[letter] : undefined;
+                  return (
+                    <button
+                      key={`${browseLanguage}-c-${letter}`}
+                      type="button"
+                      onClick={() => void handleSelectLetter(browseLanguage, letter)}
+                      title={typeof count === 'number' ? `${letter} · ${count.toLocaleString()} words` : letter}
+                      className={`inline-flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-all ${isActive ? 'border-bit-accent bg-bit-accent text-white shadow-sm' : 'border-bit-border bg-bit-panel/35 text-bit-text hover:border-bit-accent/45 hover:text-bit-accent'}`}
+                      aria-pressed={isActive}
+                    >
+                      <span>{letter}</span>
+                      {typeof count === 'number' && (
+                        <span className={`font-mono text-[9px] tabular-nums ${isActive ? 'text-white/80' : 'text-bit-muted/70'}`}>
+                          {count >= 1000 ? `${(count / 1000).toFixed(1)}k` : count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {selectedLetter && (
+            <div className="mt-6 border-t border-bit-border/70 pt-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm font-semibold text-bit-text">
+                  Words starting with <span className="rounded-md bg-bit-accent/15 px-2 py-0.5 text-bit-accent">{selectedLetter}</span>
+                  {!browseLoading && (
+                    <span className="ml-2 font-mono text-[10px] uppercase tracking-[0.16em] text-bit-muted">
+                      ({filteredBrowseWords.length})
+                    </span>
+                  )}
+                </p>
+                {browseWords.length > 0 && (
+                  <div className="flex items-center gap-2 rounded-xl border border-bit-border bg-bit-panel/30 px-3 py-1.5">
+                    <Search size={13} className="shrink-0 text-bit-muted" />
+                    <input
+                      type="search"
+                      value={browseFilter}
+                      onChange={(event) => {
+                        setBrowseFilter(event.target.value);
+                        setBrowseLimit(INITIAL_BROWSE_LIMIT);
+                      }}
+                      placeholder={`Filter ${selectedLetter} words...`}
+                      className="w-40 bg-transparent text-xs text-bit-text outline-none placeholder:text-bit-muted/60 sm:w-48"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {browseError ? (
+                <div className="mt-4 flex gap-2 text-sm text-red-400">
+                  <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                  <span>{browseError}</span>
+                </div>
+              ) : browseLoading ? (
+                <div className="mt-4 flex min-h-24 items-center justify-center gap-2.5 text-sm text-bit-muted">
+                  <Loader2 size={16} className="animate-spin text-bit-accent" />
+                  Loading {selectedLetter} words...
+                </div>
+              ) : visibleBrowseWords.length > 0 ? (
+                <>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {visibleBrowseWords.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => handleBrowseWordClick(item)}
+                        className="rounded-full border border-bit-border bg-bit-panel/35 px-3 py-1.5 text-xs font-medium text-bit-text transition-all hover:border-bit-accent/45 hover:bg-bit-accent/10 hover:text-bit-accent"
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                  {hasMoreBrowseWords && (
+                    <button
+                      type="button"
+                      onClick={() => setBrowseLimit((current) => current + 60)}
+                      className="mt-4 inline-flex items-center justify-center rounded-xl border border-bit-border bg-bit-panel/30 px-4 py-2 text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-bit-muted transition-all hover:border-bit-accent/40 hover:text-bit-accent"
+                    >
+                      Show more ({filteredBrowseWords.length - browseLimit} remaining)
+                    </button>
+                  )}
+                </>
+              ) : (
+                <p className="mt-4 rounded-xl border border-dashed border-bit-border px-4 py-6 text-center text-sm text-bit-muted">
+                  No words found for &ldquo;{browseFilter || selectedLetter}&rdquo;.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 };

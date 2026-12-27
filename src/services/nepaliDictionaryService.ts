@@ -23,11 +23,46 @@ interface YoShabdakoshChunkResponse {
   entries?: NepaliDictionaryEntry[];
 }
 
+export interface NepaliLetterMeta {
+  letter: string;
+  count: number;
+}
+
+interface YoShabdakoshLettersResponse {
+  count?: number;
+  prefixCounts?: Record<string, number>;
+  letters?: Array<{
+    letter?: string;
+    count?: number;
+  }>;
+}
+
+// Conjunct/prefix groups that live inside a base letter's words-by-letter file.
+const NEPALI_PREFIX_BASE_LETTER: Record<string, string> = {
+  'अँ': 'अ',
+  'अं': 'अ',
+  'अः': 'अ',
+  'क्ष': 'क',
+  'त्र': 'त',
+  'ज्ञ': 'ज',
+  'श्र': 'श',
+};
+
 const YO_SHABDAKOSH_API_BASE_URL = 'https://shubhamnpk.github.io/yoshabdakosh/api/v1';
 const MAX_NEPALI_DICTIONARY_RESULTS = 8;
 
 const wordIndexCache = new Map<string, Promise<YoShabdakoshWordIndexItem[]>>();
 const chunkCache = new Map<string, Promise<NepaliDictionaryEntry[]>>();
+let lettersMetaCache: Promise<{ counts: Record<string, number>; prefixCounts: Record<string, number> }> | null = null;
+
+const LEADING_LIST_NUMBER_PATTERN = /^\s*(?:[\(\[]?\s*[०-९0-9]+\s*[\)\].।,:;\-–—]+)\s*/u;
+
+const stripLeadingSenseNumber = (sense: string) => (
+  sense
+    .replace(LEADING_LIST_NUMBER_PATTERN, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+);
 
 const normalizeNepaliWord = (word: string) => word.trim().replace(/\s+/g, ' ');
 
@@ -67,6 +102,45 @@ const getChunkEntries = (path: string, signal?: AbortSignal) => {
   return request;
 };
 
+export const fetchNepaliLettersMeta = async (signal?: AbortSignal): Promise<{ counts: Record<string, number>; prefixCounts: Record<string, number> }> => {
+  if (lettersMetaCache) return lettersMetaCache;
+
+  lettersMetaCache = fetchJson<YoShabdakoshLettersResponse>('letters.json', signal)
+    .then((data) => {
+      const counts: Record<string, number> = {};
+      for (const item of data?.letters || []) {
+        if (item.letter && typeof item.count === 'number') {
+          counts[item.letter] = item.count;
+        }
+      }
+      const prefixCounts: Record<string, number> = { ...(data?.prefixCounts || {}) };
+      return { counts, prefixCounts };
+    })
+    .catch(() => {
+      lettersMetaCache = null;
+      return { counts: {}, prefixCounts: {} };
+    });
+
+  return lettersMetaCache;
+};
+
+export const fetchNepaliWordsByLetter = async (letter: string, signal?: AbortSignal): Promise<string[]> => {
+  const normalizedLetter = letter.trim();
+  if (!normalizedLetter) return [];
+
+  const baseLetter = NEPALI_PREFIX_BASE_LETTER[normalizedLetter] || normalizedLetter;
+  const isPrefixGroup = Boolean(NEPALI_PREFIX_BASE_LETTER[normalizedLetter]);
+
+  const wordIndex = await getWordsByLetter(baseLetter, signal);
+  const uniqueWords = Array.from(new Set(
+    wordIndex
+      .map((item) => item.word?.trim() || '')
+      .filter((word) => word && (!isPrefixGroup || word.startsWith(normalizedLetter))),
+  ));
+
+  return uniqueWords.sort((a, b) => a.localeCompare(b, 'ne'));
+};
+
 export const fetchNepaliDictionaryEntries = async (word: string, signal?: AbortSignal): Promise<NepaliDictionaryEntry[]> => {
   const normalizedWord = normalizeNepaliWord(word);
   if (!normalizedWord) return [];
@@ -89,6 +163,19 @@ export const fetchNepaliDictionaryEntries = async (word: string, signal?: AbortS
 
   return entries
     .filter((entry) => matchedWords.has(entry.word))
+    .map((entry) => ({
+      ...entry,
+      definitions: (entry.definitions || [])
+        .map((definition) => ({
+          ...definition,
+          grammar: definition.grammar?.trim() || undefined,
+          etymology: definition.etymology?.trim() || undefined,
+          senses: (definition.senses || [])
+            .map(stripLeadingSenseNumber)
+            .filter(Boolean),
+        }))
+        .filter((definition) => definition.senses.length > 0),
+    }))
     .sort((a, b) => {
       if (a.word === normalizedWord) return -1;
       if (b.word === normalizedWord) return 1;

@@ -248,11 +248,54 @@ const App: React.FC = () => {
   const hideFloatingScrollControls = Boolean(isReaderActive || readerLoading || mobileMenuOpen || !showScrollButton);
   const hideMobileBottomNav = Boolean(isReaderActive || readerLoading || mobileMenuOpen || isNotFoundRoute);
 
-  const handleReadBook = useCallback((book: Book) => {
+  const currentRoutePath = useCallback(() => `${location.pathname}${location.search}${location.hash}`, [location.hash, location.pathname, location.search]);
+
+  const openReaderDirect = useCallback((book: Book) => {
     recordRecentlyViewedBook(book);
     setActiveBook(book);
     setIsMinimized(false);
   }, []);
+
+  const handleReadBook = useCallback((book: Book) => {
+    const isSyntheticQuestionPaper = book.id.includes('-question-paper-');
+    if (isSyntheticQuestionPaper) {
+      openReaderDirect(book);
+      return;
+    }
+
+    const targetPathname = `/book/${book.id}`;
+    const currentState = location.state as { from?: string } | null;
+    const from = location.pathname.startsWith('/book/')
+      ? currentState?.from || '/library'
+      : currentRoutePath();
+
+    if (location.pathname !== targetPathname) {
+      navigate(`${targetPathname}#read`, {
+        state: {
+          from,
+          book,
+        },
+      });
+    } else if (location.hash.toLowerCase() !== '#read') {
+      navigate(`${location.pathname}${location.search}#read`, {
+        replace: true,
+        state: location.state,
+      });
+    }
+
+    openReaderDirect(book);
+  }, [currentRoutePath, location.hash, location.pathname, location.search, location.state, navigate, openReaderDirect]);
+
+  const handleCloseReader = useCallback(() => {
+    setActiveBook(null);
+    setIsMinimized(false);
+    if (location.hash.toLowerCase() === '#read') {
+      navigate(`${location.pathname}${location.search}`, {
+        replace: true,
+        state: location.state,
+      });
+    }
+  }, [location.hash, location.pathname, location.search, location.state, navigate]);
 
   // Global Search Keyboard Shortcut (/)
   useEffect(() => {
@@ -306,7 +349,6 @@ const App: React.FC = () => {
     navigateToSearch(query, { persistRecent: true });
     closeSearchSurface();
   };
-  const currentRoutePath = useCallback(() => `${location.pathname}${location.search}${location.hash}`, [location.hash, location.pathname, location.search]);
   const navigateToBook = useCallback((bookOrId: Book | string, extraState?: Record<string, unknown>) => {
     const id = typeof bookOrId === 'string' ? bookOrId : bookOrId.id;
     const currentState = location.state as { from?: string } | null;
@@ -667,6 +709,7 @@ const App: React.FC = () => {
                     });
                   }
                 }}
+                onOpenReader={openReaderDirect}
                 onBookClick={(id) => navigateToBook(id)}
                 onAuthorClick={(name) => navigate(`/author/${encodeURIComponent(name)}`)}
                 onCategoryClick={(cat) => navigate(`/category/${encodeURIComponent(cat)}`)}
@@ -716,7 +759,7 @@ const App: React.FC = () => {
         <Reader
           book={activeBook}
           isMinimized={isMinimized}
-          onClose={() => setActiveBook(null)}
+          onClose={handleCloseReader}
           onToggleMinimize={(min) => setIsMinimized(min)}
         />
       )}
@@ -725,10 +768,11 @@ const App: React.FC = () => {
 };
 
 // Route Wrappers to handle fetching by ID
-const BookDetailsRoute: React.FC<{ books: Book[], onRead: (id: string, book?: Book) => void, onBookClick: (id: string) => void, onAuthorClick: (name: string) => void, onCategoryClick: (cat: string) => void }> = ({ books, onRead, onBookClick, onAuthorClick, onCategoryClick }) => {
+const BookDetailsRoute: React.FC<{ books: Book[], onRead: (id: string, book?: Book) => void, onOpenReader: (book: Book) => void, onBookClick: (id: string) => void, onAuthorClick: (name: string) => void, onCategoryClick: (cat: string) => void }> = ({ books, onRead, onOpenReader, onBookClick, onAuthorClick, onCategoryClick }) => {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const openedHashRef = React.useRef<string | null>(null);
 
   const routeBook = (location.state as { book?: Book } | null)?.book;
   const [book, setBook] = useState<Book | null>(() => (routeBook?.id === id ? routeBook : books.find(b => b.id === id)) || null);
@@ -746,6 +790,19 @@ const BookDetailsRoute: React.FC<{ books: Book[], onRead: (id: string, book?: Bo
     };
     load();
   }, [id]);
+
+  useEffect(() => {
+    const hash = location.hash.toLowerCase();
+    if (hash !== '#read') {
+      openedHashRef.current = null;
+      return;
+    }
+    if (!book || book.id !== id) return;
+    const key = `${book.id}:${hash}`;
+    if (openedHashRef.current === key) return;
+    openedHashRef.current = key;
+    onOpenReader(book);
+  }, [book, id, location.hash, onOpenReader]);
 
   if (loading && !book) return <div className="animate-fade-in"><BookDetailsSkeleton /></div>;
   if (!book) return <div className="py-20 text-center font-mono text-red-500 uppercase">Archive Node {id} not found in current sector registry.</div>;

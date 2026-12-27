@@ -1,5 +1,6 @@
 import { fetchEnglishDictionaryEntries } from '@/services/englishDictionaryService';
 import { fetchNepaliDictionaryEntries } from '@/services/nepaliDictionaryService';
+import { looksLikeLegacyNepaliText, normalizeNepaliTextToUnicode } from '@/lib/nepali-unicode';
 
 export type DictionaryLanguage = 'english' | 'nepali';
 
@@ -28,8 +29,35 @@ export interface DictionaryEntry {
 const DEVANAGARI_PATTERN = /[\u0900-\u097F]/u;
 const ENGLISH_WORD_PATTERN = /^[A-Za-z][A-Za-z'-]*$/;
 
+const LEADING_DEFINITION_NUMBER_PATTERN = /^\s*(?:[\(\[]?\s*[०-९0-9]+\s*[\)\].।,:;\-–—]+)\s*/u;
+
+export const stripLeadingDefinitionNumber = (text: string): string => (
+  text
+    .replace(LEADING_DEFINITION_NUMBER_PATTERN, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+);
+
+/**
+ * Strips surrounding punctuation (including Devanagari danda `।` / `॥` and smart quotes)
+ * and normalizes legacy Preeti-encoded Nepali text to Unicode before lookup.
+ */
+export const normalizeDictionaryQuery = (rawQuery: string): string => {
+  const trimmed = rawQuery.replace(/[\u200B-\u200D\uFEFF]/gu, '').replace(/\s+/g, ' ').trim();
+  if (!trimmed) return '';
+
+  const unicodeCandidate = looksLikeLegacyNepaliText(trimmed)
+    ? normalizeNepaliTextToUnicode(trimmed)
+    : trimmed;
+
+  return unicodeCandidate
+    .replace(/^[\s"'“”‘’«»()[\]{}<>,.;:!?।॥\-–—/]+/gu, '')
+    .replace(/[\s"'“”‘’«»()[\]{}<>,.;:!?।॥\-–—/]+$/gu, '')
+    .trim();
+};
+
 export const getDictionaryLanguageForQuery = (query: string): DictionaryLanguage | null => {
-  const normalizedQuery = query.trim();
+  const normalizedQuery = normalizeDictionaryQuery(query);
   if (!normalizedQuery) return null;
   if (DEVANAGARI_PATTERN.test(normalizedQuery)) return 'nepali';
   if (ENGLISH_WORD_PATTERN.test(normalizedQuery)) return 'english';
@@ -37,9 +65,10 @@ export const getDictionaryLanguageForQuery = (query: string): DictionaryLanguage
 };
 
 export const fetchDictionaryEntries = async (query: string, signal?: AbortSignal): Promise<DictionaryEntry[]> => {
-  const language = getDictionaryLanguageForQuery(query);
+  const normalizedQuery = normalizeDictionaryQuery(query);
+  const language = getDictionaryLanguageForQuery(normalizedQuery);
   if (language === 'nepali') {
-    const entries = await fetchNepaliDictionaryEntries(query, signal);
+    const entries = await fetchNepaliDictionaryEntries(normalizedQuery, signal);
 
     return entries.map((entry) => ({
       language,
@@ -48,18 +77,20 @@ export const fetchDictionaryEntries = async (query: string, signal?: AbortSignal
         .map((definition) => ({
           partOfSpeech: definition.grammar || 'अर्थ',
           etymology: definition.etymology,
-          definitions: definition.senses.map((sense) => ({
-            definition: sense,
-            synonyms: [],
-            antonyms: [],
-          })),
+          definitions: definition.senses
+            .map((sense) => ({
+              definition: stripLeadingDefinitionNumber(sense),
+              synonyms: [],
+              antonyms: [],
+            }))
+            .filter((item) => item.definition.length > 0),
         }))
         .filter((meaning) => meaning.definitions.length > 0),
     }));
   }
 
   if (language === 'english') {
-    const entries = await fetchEnglishDictionaryEntries(query, signal);
+    const entries = await fetchEnglishDictionaryEntries(normalizedQuery, signal);
 
     return entries.map((entry) => ({
       ...entry,
