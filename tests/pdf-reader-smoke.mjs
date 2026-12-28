@@ -90,30 +90,71 @@ try {
   await page.evaluate(() => window.switchPdf('nepali'));
   await waitPage(1, 1);
   await page.waitForFunction(() => [...document.querySelectorAll('.bit-pdf-text-layer span')].some(span => span.textContent.includes('नेपाल')));
-  const selectAndCopy = (needle, start, end) => page.evaluate(({ needle, start, end }) => {
-    const span = [...document.querySelectorAll('.bit-pdf-text-layer span')].find(span => span.textContent.includes(needle));
+  await page.waitForFunction(() => [...document.querySelectorAll('.bit-pdf-text-layer span')].some(span => span.textContent.includes('कवितामा')));
+  // Zoom must keep the same backing canvas and text layer mounted, and must
+  // handle a two-finger pinch even over the selectable text layer.
+  await page.evaluate(() => {
+    window.stableCanvas = document.querySelector('.bit-pdf-page canvas');
+    window.stableSpan = [...document.querySelectorAll('.bit-pdf-text-layer span')].find(span => span.textContent.includes('कवितामा'));
+    window.stableCanvasSize = [window.stableCanvas.width, window.stableCanvas.height];
+  });
+  const currentZoom = () => page.$eval('[aria-label="Reset zoom to 100%"]', el => parseInt(el.textContent));
+  await page.click('[aria-label="Zoom in"]');
+  await page.waitForFunction(() => parseInt(document.querySelector('[aria-label="Reset zoom to 100%"]').textContent) > 100);
+  await page.click('[aria-label="Zoom out"]');
+  await page.waitForFunction(() => parseInt(document.querySelector('[aria-label="Reset zoom to 100%"]').textContent) === 100);
+  const cdp = await page.createCDPSession();
+  const point = await page.$eval('.bit-pdf-text-layer', element => { const r = element.getBoundingClientRect(); return {x: Math.round(r.left+r.width/2), y: Math.round(r.top+r.height/2)}; });
+  const touches = spread => [{ x: point.x-spread, y: point.y, id: 1 }, { x: point.x+spread, y: point.y, id: 2 }];
+  await cdp.send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:touches(28)});
+  for (const spread of [34, 42, 50, 58]) {
+    await cdp.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:touches(spread)});
+    await new Promise(resolve => setTimeout(resolve, 30));
+  }
+  await cdp.send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+  await page.waitForFunction(() => parseInt(document.querySelector('[aria-label="Reset zoom to 100%"]').textContent) > 100);
+  await page.click('[aria-label="Reset zoom to 100%"]');
+  await page.waitForFunction(() => parseInt(document.querySelector('[aria-label="Reset zoom to 100%"]').textContent) === 100);
+  assert.equal(await page.evaluate(() => window.stableCanvas === document.querySelector('.bit-pdf-page canvas') && window.stableSpan.isConnected && JSON.stringify(window.stableCanvasSize) === JSON.stringify([window.stableCanvas.width,window.stableCanvas.height])), true);
+  assert.equal(await currentZoom(), 100);
+  const select = (needle, start, end) => page.evaluate(({ needle, start, end }) => {
+    const spans = [...document.querySelectorAll('.bit-pdf-text-layer span')];
+    const span = spans.find(span => span.textContent === needle) || spans.find(span => span.textContent.includes(needle));
     const node = span.firstChild;
     const offset = node.data.indexOf(needle);
     const range = document.createRange();
     range.setStart(node, offset + start); range.setEnd(node, offset + end);
     const selection = window.getSelection();
     selection.removeAllRanges(); selection.addRange(range);
-    const event = new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
-    document.dispatchEvent(event);
-    return event.clipboardData.getData('text/plain');
+    const nativeText = selection.toString();
+    span.dispatchEvent(new PointerEvent('pointerup', {pointerType: 'touch', bubbles: true, isPrimary: true}));
+    return nativeText;
   }, { needle, start, end });
-  assert.equal(await selectAndCopy('नेपाल', 1, 2), 'ने');
+  await select('नेपाल', 1, 2);
   await page.waitForSelector('[aria-label="Look up selected word"]', { visible: true });
-  assert.equal(await page.evaluate(() => window.getSelection().isCollapsed), false);
   await page.click('[aria-label="Look up selected word"]');
   await page.waitForFunction(() => window.lookedUpText === 'ने');
-  assert.equal(await selectAndCopy('English text', 0, 7), 'English');
-  assert.equal(await selectAndCopy('g]kfn', 1, 2), 'नेपाल');
-  await page.waitForSelector('[aria-label="Look up selected word"]', { visible: true });
+  assert.equal(await select('English text café', 0, 12), 'English text');
   await page.click('[aria-label="Look up selected word"]');
-  await page.waitForFunction(() => window.lookedUpText === 'नेपाल');
+  await page.waitForFunction(() => window.lookedUpText === 'English text');
+  assert.equal(await select('कवितामा', 0, 'कवितामा'.length), 'कवितामा');
+  await page.click('[aria-label="Look up selected word"]');
+  await page.waitForFunction(() => window.lookedUpText === 'कवितामा');
+  // Verify the decoded word reaches both the clipboard and the speech engine.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => {window.copiedText = text;} }});
+    window.speechSynthesis.speak = utterance => {window.spokenText = utterance.text; window.spokenLang = utterance.lang;};
+  });
+  await select('कवितामा', 0, 'कवितामा'.length);
+  await page.click('[aria-label="Copy selected text"]');
+  await page.waitForFunction(() => window.copiedText === 'कवितामा');
+  await select('कवितामा', 0, 'कवितामा'.length);
+  await page.click('[aria-label="Read selected text"]');
+  await page.waitForFunction(() => window.spokenText === 'कवितामा' && window.spokenLang.startsWith('ne'));
+  await page.evaluate(() => window.updatePdfSearch('कवितामा', true));
+  await page.waitForFunction(() => window.pdfResults?.total === 2 && !window.pdfResults.loading);
   assert.deepEqual(pageErrors, []);
-  console.log('PDF browser regression passed: render, navigation, search, chapter isolation, restored position, and desktop/mobile transitions, Unicode and legacy Nepali selection, English copying, and lookup.');
+  console.log('PDF browser regression passed: render, navigation, search, chapter isolation, restored position, and desktop/mobile transitions, button and pinch zoom without canvas rebuilds, Unicode and anonymous legacy Nepali selection, dictionary lookup, clipboard, speech input and search.');
 } finally {
   await browser?.close();
   await server.close();

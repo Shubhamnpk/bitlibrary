@@ -130,3 +130,15 @@ test('provider deadlines and navigation cancellation reach body parsing', async 
   controller.abort(new Error('Navigated away'));
   await assert.rejects(pending, /Navigated away/);
 });
+
+test('font-aware PDF decoding recovers the reported ASCII-only Nepali word', () => {
+  const item = (fontName, str) => ({fontName, str, hasEOL: true, width: 1, height: 1, transform: [1,0,0,1,0,0], dir: 'ltr'});
+  const page = { commonObjs: { has: name => name === 'known', get: () => ({name:'ABCDEE+PreetiNormal'}) } };
+  const content = {
+    items: [item('english','English café'), item('unicode','नेपाल'), item('unknown','g]kfn'), item('unknown','sljtfdf'), item('known','sljtfdf')],
+    styles: {}
+  };
+  assert.deepEqual([...selection.resolvePdfLegacyFonts(page, content)], ['unknown','known']);
+  assert.deepEqual(selection.decodePdfTextItems(page, content).map(item => item.str),
+    ['English café','नेपाल','नेपाल','कवितामा','कवितामा']);
+});

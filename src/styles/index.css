@@ -536,18 +536,3 @@
   cursor: default;
   user-select: none;
 }
-
-
-/* Match PDF.js's text-layer rotation without rotating the already-rendered canvas. */
-.bit-pdf-page .textLayer {
-  -webkit-text-size-adjust: none;
-  text-size-adjust: none;
-}
-.bit-pdf-page .textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
-.bit-pdf-page .textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
-.bit-pdf-page .textLayer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
-.bit-pdf-page .textLayer .endOfContent { z-index: -1; }
-.bit-pdf-page .textLayer {
-  --scale-round-x: 1px;
-  --scale-round-y: 1px;
-}

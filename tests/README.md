@@ -20,9 +20,10 @@ The browser test generates its own small PDFs, starts Vite on a local port,
 and checks canvas rendering, page navigation, page-only and full-document
 search, bookmark isolation across documents, reading-position restoration,
 desktop/mobile layout transitions, reload persistence, mixed Nepali and English
-selection, Unicode grapheme boundaries, legacy font decoding, and dictionary lookup
-without external book providers. The synthetic Nepali PDF includes original test text
-and a deliberately named stand-in legacy font (not an actual Preeti typeface); its
+selection, Unicode grapheme boundaries, named and anonymous legacy font decoding,
+dictionary lookup, clipboard, speech input, Unicode search, and two-finger pinch zoom
+without replacing the canvas, all without external book providers. The synthetic Nepali PDF includes original test text
+and deliberately named/anonymous stand-in legacy fonts (not actual Preeti typefaces); its
 generation script is in `tests/fixtures`.
 
 The audiobook browser test mocks provider responses, holds Archive and Gutenberg
