@@ -1,4 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream } from 'node:stream/web';
 import { readerHtmlDocument, readerMessageHtml, readerTextHtml } from './lib/reader-renderer.js';
 
 const sendText = (response: ServerResponse, statusCode: number, message: string) => {
@@ -123,6 +126,8 @@ export default async function handler(request: IncomingMessage, response: Server
     accept: shouldDownload ? '*/*' : isReaderRequest ? 'application/pdf,text/html,application/xhtml+xml,application/xml,text/xml,text/plain,*/*' : 'application/pdf,*/*',
     'user-agent': 'BitLibrary/0.5.0 (reader proxy; academic research access)',
   });
+  // A byte-range response must describe the same bytes we stream to PDF.js.
+  upstreamHeaders.set('accept-encoding', 'identity');
   const range = request.headers.range;
   if (typeof range === 'string') {
     upstreamHeaders.set('range', range);
@@ -138,9 +143,9 @@ export default async function handler(request: IncomingMessage, response: Server
       return;
     }
 
-    const contentType = upstream.headers.get('content-type') || 'application/pdf';
+    const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
     const normalizedContentType = contentType.toLowerCase();
-    const isPdfUrl = /\.pdf(?:$|[?#])/i.test(target.toString()) || /\/pdf\/?$/i.test(target.pathname) || /\/api\/getpdf\/?$/i.test(target.pathname);
+    const isPdfUrl = /\.pdf(?:$|[?#])/i.test(target.toString()) || /\/pdf\/?$/i.test(target.pathname) || /\/api\/getpdf\/?$/i.test(target.pathname) || /[?&](?:format|type|ext)=pdf(?:&|$)/i.test(target.search);
     const isXmlUrl = isXmlLikeReaderTarget(target);
     const isTextUrl = isTextLikeReaderTarget(target);
     const isHtmlUrl = isHtmlLikeReaderTarget(target);
@@ -154,54 +159,60 @@ export default async function handler(request: IncomingMessage, response: Server
       || isXmlUrl
       || isTextUrl
     );
-    if (!shouldDownload && !normalizedContentType.includes('pdf') && !isPdfUrl && (!isReaderRequest || !isSupportedReaderContent)) {
+    const isPdfContent = normalizedContentType.includes('pdf');
+    const isGenericBinary = /^(?:application\/(?:octet-stream|binary|force-download)|binary\/octet-stream)(?:;|$)/i.test(normalizedContentType);
+    const isPdfResponse = isPdfContent || (isPdfUrl && isGenericBinary);
+    if (!shouldDownload && !isPdfResponse && (!isReaderRequest || !isSupportedReaderContent)) {
+      await upstream.body.cancel().catch(() => {});
       (isReaderRequest ? sendReaderMessage : sendText)(response, 415, isReaderRequest ? 'Target is not a supported reader resource.' : 'Target is not a PDF.');
       return;
     }
 
-    if (isReaderRequest && (normalizedContentType.includes('xml') || normalizedContentType.includes('text/plain') || isXmlUrl || isTextUrl)) {
+    if (isReaderRequest && !shouldDownload && !isPdfResponse && (normalizedContentType.includes('xml') || normalizedContentType.includes('text/plain') || isXmlUrl || isTextUrl)) {
       const body = await upstream.text();
       await sendReaderTextDocument(response, upstream.status, body, contentType, target);
       return;
     }
 
-    if (isReaderRequest && (normalizedContentType.includes('text/html') || normalizedContentType.includes('application/xhtml') || isHtmlUrl)) {
+    if (isReaderRequest && !shouldDownload && !isPdfResponse && (normalizedContentType.includes('text/html') || normalizedContentType.includes('application/xhtml') || isHtmlUrl)) {
       const body = await upstream.text();
       sendReaderHtmlDocument(response, upstream.status, body, target);
       return;
     }
 
     response.statusCode = upstream.status;
-    response.setHeader('content-type', isPdfUrl && !normalizedContentType.includes('pdf') ? 'application/pdf' : contentType);
+    response.setHeader('content-type', isPdfResponse ? 'application/pdf' : contentType);
     response.setHeader('cache-control', 'public, max-age=3600, s-maxage=86400');
     response.setHeader('access-control-allow-origin', '*');
-    const upstreamHonoredRange = !range || upstream.status === 206;
-    response.setHeader('accept-ranges', upstreamHonoredRange ? upstream.headers.get('accept-ranges') || 'bytes' : 'none');
+    const contentEncoding = upstream.headers.get('content-encoding');
+    const identityEncoded = !contentEncoding || contentEncoding.toLowerCase() === 'identity';
+    const contentRange = upstream.headers.get('content-range');
+    const upstreamHonoredRange = upstream.status === 206 && Boolean(contentRange) && identityEncoded;
+    const supportsRanges = identityEncoded && (!range || upstreamHonoredRange)
+      && (upstreamHonoredRange || upstream.headers.get('accept-ranges')?.toLowerCase() === 'bytes');
+    response.setHeader('accept-ranges', supportsRanges ? 'bytes' : 'none');
     if (shouldDownload) {
       response.setHeader('content-disposition', getContentDisposition(requestUrl.searchParams.get('filename') || 'download'));
     }
 
     ['content-length', 'content-range'].forEach((headerName) => {
       const headerValue = upstream.headers.get(headerName);
-      if (headerName === 'content-range' && !upstreamHonoredRange) return;
+      if (!identityEncoded || (headerName === 'content-range' && !upstreamHonoredRange)) return;
       if (headerValue) response.setHeader(headerName, headerValue);
     });
 
-    const reader = upstream.body.getReader();
-    const pump = async (): Promise<void> => {
-      const { done, value } = await reader.read();
-      if (done) {
-        response.end();
-        return;
-      }
-
-      response.write(Buffer.from(value), () => {
-        void pump();
-      });
-    };
-
-    void pump();
+    // Await the stream so read errors and client disconnects don't leave
+    // unhandled promises or a hanging HTTP response.
+    await pipeline(Readable.fromWeb(upstream.body as unknown as ReadableStream), response);
   } catch {
+    if (response.destroyed) return;
+    if (response.headersSent) {
+      response.destroy();
+      return;
+    }
+    for (const header of ['content-length', 'content-range', 'accept-ranges', 'cache-control', 'content-disposition']) {
+      response.removeHeader(header);
+    }
     (isReaderRequest ? sendReaderMessage : sendText)(response, 502, 'Reader proxy failed.');
   }
 }

@@ -11,7 +11,9 @@
     "build:full": "node scripts/generate-sitemap.mjs && vite build && node scripts/prerender.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --project tsconfig.typecheck.json --pretty false",
-    "check": "pnpm typecheck && pnpm build",
+    "test": "node --test tests/*.test.mjs",
+    "test:pdf-reader": "node tests/pdf-reader-smoke.mjs",
+    "check": "pnpm typecheck && pnpm test && pnpm build",
     "generate-sitemap": "node scripts/generate-sitemap.mjs"
   },
   "dependencies": {

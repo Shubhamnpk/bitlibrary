@@ -12,7 +12,7 @@ export const collectTextNodes = (root: ParentNode): Text[] => {  const doc = roo
   if (!doc) return [];
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => {
-      if (!node.textContent?.trim()) return NodeFilter.FILTER_REJECT;
+      if (!node.textContent) return NodeFilter.FILTER_REJECT;
       const parent = node.parentElement;
       if (!parent || parent.closest('script,style,button,mark[data-reader-search-match="true"]')) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
@@ -23,23 +23,31 @@ export const collectTextNodes = (root: ParentNode): Text[] => {  const doc = roo
   return nodes;
 };
 
-export const buildNormalizedPoints = (nodes: Text[]) => {  const points: NormalizedPoint[] = [];
+export const buildNormalizedPoints = (nodes: Text[], { separateNodes = false } = {}) => {
+  const points: NormalizedPoint[] = [];
   let normalizedText = '';
   let previousWasSpace = true;
   nodes.forEach((node) => {
-    Array.from(node.data).forEach((character, offset) => {
+    if (separateNodes && !previousWasSpace && node.data.trim() && !/^\s/.test(node.data)) {
+      normalizedText += ' ';
+      points.push({ node, offset: 0 });
+      previousWasSpace = true;
+    }
+    // RegExp indices and DOM Range offsets both use UTF-16 code units.
+    for (let offset = 0; offset < node.data.length; offset += 1) {
+      const character = node.data[offset];
       if (/\s/.test(character)) {
         if (!previousWasSpace) {
           normalizedText += ' ';
           points.push({ node, offset });
           previousWasSpace = true;
         }
-        return;
+        continue;
       }
       normalizedText += character;
       points.push({ node, offset });
       previousWasSpace = false;
-    });
+    }
   });
   if (normalizedText.endsWith(' ')) {
     normalizedText = normalizedText.slice(0, -1);
@@ -51,10 +59,10 @@ export const buildNormalizedPoints = (nodes: Text[]) => {  const points: Normali
 export const findReaderSearchRanges = (text: string, query: string, caseSensitive: boolean, wholeWord = false): ReaderSearchRange[] => {
   const normalizedQuery = query.replace(/\s+/g, ' ').trim();
   if (!normalizedQuery || !text) return [];
-  const flags = caseSensitive ? 'g' : 'gi';
+  const flags = caseSensitive ? 'gu' : 'giu';
   const escaped = normalizedQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const boundary = wholeWord ? '\\b' : '';
-  const regex = new RegExp(`${boundary}${escaped}${boundary}`, flags);
+  const wordCharacter = '[\\p{L}\\p{M}\\p{N}_]';
+  const regex = new RegExp(wholeWord ? `(?<!${wordCharacter})${escaped}(?!${wordCharacter})` : escaped, flags);
 
   const ranges: ReaderSearchRange[] = [];
   let match: RegExpExecArray | null;
@@ -141,12 +149,12 @@ export const applyReaderSearch = (
   for (let index = ranges.length - 1; index >= 0; index -= 1) {
     const range = ranges[index];
     const startPoint = points[range.start];
-    const endPoint = points[range.end] || (range.end === normalizedText.length ? points[range.end - 1] : undefined);
+    const endPoint = points[range.end - 1];
     if (!startPoint || !endPoint) continue;
 
     const domRange = doc.createRange();
     domRange.setStart(startPoint.node, startPoint.offset);
-    domRange.setEnd(endPoint.node, range.end === normalizedText.length ? endPoint.node.data.length : Math.min(endPoint.offset + 1, endPoint.node.data.length));
+    domRange.setEnd(endPoint.node, endPoint.offset + 1);
 
     const mark = doc.createElement('mark');
     mark.setAttribute('data-reader-search-match', 'true');
