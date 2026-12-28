@@ -1,6 +1,6 @@
 import type { PDFPageProxy } from 'pdfjs-dist';
 import type { TextContent, TextItem } from 'pdfjs-dist/types/src/display/api';
-import { convertPreetiToUnicode, hasDevanagariUnicode, isLegacyNepaliFontName, looksLikeLegacyNepaliText } from './nepali-unicode';
+import { convertPreetiToUnicode, convertLegacyNepaliToUnicode, getLegacyNepaliEncoding, hasDevanagariUnicode, looksLikeLegacyNepaliText, type LegacyNepaliEncoding } from './nepali-unicode';
 
 export interface PdfSelectionPiece {
   text: string;
@@ -47,34 +47,40 @@ export const expandPdfTextOffsets = (text: string, start: number, end: number, l
     const last = segments.containing(right - 1);
     if (first) left = first.index;
     if (last) right = last.index + last.segment.length;
+  } else {
+    const continuation = (ch: string) => /[\p{M}\u200c\u200d]/u.test(ch);
+    while (left > 0 && (continuation(text[left]) || text[left - 1] === '्' || text[left - 1] === '\u200d')) left--;
+    while (right < text.length && (continuation(text[right]) || text[right - 1] === '्' || text[right - 1] === '\u200d')) right++;
+    if (left > 0 && /[\uDC00-\uDFFF]/u.test(text[left])) left--;
+    if (right < text.length && /[\uDC00-\uDFFF]/u.test(text[right])) right++;
   }
   return [left, right];
 };
 
-// A single accented Latin letter (e.g. café) is not evidence of Preeti.
-// Prefer markers within encoded words, or multiple distinctive legacy glyphs.
-const hasLegacyEncodingEvidence = (text: string) => {
-  if (!looksLikeLegacyNepaliText(text)) return false;
-  if (/[A-Za-z][\]}{][A-Za-z]|[A-Za-z]f[\]}]|(?:^|\s)(?:cf[\]}]|O\{)(?=\s|$)/u.test(text)) return true;
-  if (/[ª´§¨¬®²³µ¶·¸º»¼½¾¿÷][A-Za-z]|[A-Za-z][ª´§¨¬®²³µ¶·¸º»¼½¾¿÷]/u.test(text)) return true;
-  // Run-level evidence rather than page-wide guessing. ASCII-only words such
-  // as "sljtfdf" inherit this classification from other text in their font.
-  const encodedWords = text.match(/\b[a-z]+(?:If|O\{|km|0f)[a-z]+\b/g) || [];
-  return encodedWords.length >= 2;
-};
+// PDF.js shares commonObjs across pages of one document. Once a font is
+// identified, an ASCII-only word on a subsequent page can inherit its map.
+const fontProfiles = new WeakMap<object, Map<string, LegacyNepaliEncoding>>();
 
-/** Infer legacy encoding for each font, including anonymous/subset fonts.
- * Never classify the entire page merely because one Nepali run is detected. */
-export const resolvePdfLegacyFonts = (page: Pick<PDFPageProxy, 'commonObjs'>, content: TextContent): Set<string> => {
+export const resolvePdfLegacyProfiles = (page: Pick<PDFPageProxy, 'commonObjs'>, content: TextContent): Map<string, LegacyNepaliEncoding> => {
   const samples = new Map<string, { raw: string; unicode: boolean }>();
+  let preceding: TextItem | undefined;
   for (const item of content.items) {
     if (!('str' in item)) continue;
     const sample = samples.get(item.fontName) || { raw: '', unicode: false };
     if (hasDevanagariUnicode(item.str)) sample.unicode = true;
-    else if (sample.raw.length < 12_000) sample.raw += ' ' + item.str;
+    else if (sample.raw.length < 12_000) {
+      const separator = preceding && canJoinLegacyFragments(preceding, item) ? '' : ' ';
+      sample.raw += separator + item.str.slice(0, 12_000 - sample.raw.length);
+    }
     samples.set(item.fontName, sample);
+    preceding = item;
   }
-  const legacy = new Set<string>();
+  let previous = fontProfiles.get(page.commonObjs);
+  if (!previous) {
+    previous = new Map();
+    fontProfiles.set(page.commonObjs, previous);
+  }
+  const legacy = new Map<string, LegacyNepaliEncoding>();
   for (const [fontName, sample] of samples) {
     const style = content.styles[fontName];
     let originalName: string | undefined;
@@ -85,53 +91,99 @@ export const resolvePdfLegacyFonts = (page: Pick<PDFPageProxy, 'commonObjs'>, co
         originalName = font?.name;
         baseFontName = font?.systemFontInfo?.baseFontName;
       }
-    } catch { /* the canvas may not have loaded the embedded font yet */ }
+    } catch { /* a font may not have loaded yet */ }
     const names = [originalName, baseFontName, fontName, style?.fontFamily];
-    const known = names.some(name => isLegacyNepaliFontName(name)
-      || /preeti|kantipur|fontasy|himali|sagarmatha/i.test(name || ''));
-    if (!sample.unicode && (known || hasLegacyEncodingEvidence(sample.raw))) legacy.add(fontName);
+    const known = names.map(getLegacyNepaliEncoding).find(Boolean);
+    // Do not silently apply a Preeti map to unrelated encodings.
+    const unsupported = names.some(name => /kruti.?dev|devlys|chanakya|pcs.?nepali/i.test(name || ''));
+    if (sample.unicode || unsupported) continue;
+    const encoding = known || previous.get(fontName) || (looksLikeLegacyNepaliText(sample.raw) ? 'preeti' : null);
+    if (encoding) {
+      legacy.set(fontName, encoding);
+      previous.set(fontName, encoding);
+    }
   }
   return legacy;
 };
 
-export const decodePdfTextItems = (page: Pick<PDFPageProxy, 'commonObjs'>, content: TextContent): TextItem[] => {
-  const legacy = resolvePdfLegacyFonts(page, content);
-  return content.items.flatMap(item => {
-    if (!('str' in item)) return [];
-    const text = legacy.has(item.fontName) ? convertPreetiToUnicode(item.str).normalize('NFC') : item.str;
-    return [{ ...item, str: text }];
-  });
+export const resolvePdfLegacyFonts = (page: Pick<PDFPageProxy, 'commonObjs'>, content: TextContent): Set<string> =>
+  new Set(resolvePdfLegacyProfiles(page, content).keys());
+
+type DecodedRun = { item: TextItem; first: number; last: number; raw: string; width: number };
+
+const canJoinLegacyFragments = (first: TextItem, second: TextItem): boolean => {
+  if (!first.str || !second.str || first.hasEOL || first.fontName !== second.fontName || /\s$/u.test(first.str) || /^\s/u.test(second.str)) return false;
+  const a = first.transform, b = second.transform;
+  // Merge only horizontal, baseline-aligned fragments that actually touch.
+  // Separate words/columns and rotated or vertical text retain their layout.
+  const size = Math.max(1, first.height || Math.abs(a[3]));
+  return Math.abs(a[1]) < 0.01 && Math.abs(b[1]) < 0.01
+    && Math.abs(a[2]) < 0.01 && Math.abs(b[2]) < 0.01
+    && Math.abs(a[3] - b[3]) < Math.max(0.1, size * 0.025)
+    && Math.abs(a[5] - b[5]) < size * 0.12
+    && b[4] - (a[4] + first.width) >= -size * 0.25
+    && b[4] - (a[4] + first.width) <= size * 0.13;
 };
 
-/** Restore Unicode DOM text for native copy/selection, as in the first patch,
- * but only for confirmed legacy font runs. The original PDF canvas is untouched.
- * Rebalance PDF.js's horizontal scale using canvas font metrics, without
- * forcing DOM layout per span or changing the reader's zoom/gesture path. */
+const decodePdfRuns = (page: Pick<PDFPageProxy, 'commonObjs'>, content: TextContent): DecodedRun[] => {
+  const profiles = resolvePdfLegacyProfiles(page, content);
+  const items = content.items.filter((item): item is TextItem => 'str' in item);
+  const result: DecodedRun[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const first = items[i];
+    const encoding = profiles.get(first.fontName);
+    let last = i;
+    let raw = first.str;
+    if (encoding && !hasDevanagariUnicode(raw)) {
+      while (last + 1 < items.length && raw.length < 3000
+        && !hasDevanagariUnicode(items[last + 1].str)
+        && canJoinLegacyFragments(items[last], items[last + 1])) {
+        raw += items[++last].str;
+      }
+    }
+    const width = last > i ? Math.max(first.width, items[last].transform[4] + items[last].width - first.transform[4]) : first.width;
+    const text = encoding ? convertLegacyNepaliToUnicode(raw, encoding) : raw;
+    result.push({ item: { ...first, str: text, width, hasEOL: items[last].hasEOL }, first: i, last, width, raw });
+    i = last;
+  }
+  return result;
+};
+
+export const decodePdfTextItems = (page: Pick<PDFPageProxy, 'commonObjs'>, content: TextContent): TextItem[] =>
+  decodePdfRuns(page, content).map(run => run.item);
+
+/** Keep the corrected Unicode text in the browser's selectable layer. When
+ * a word spans multiple adjacent glyph items, decode it as a single run and
+ * scale it across the original union of glyph widths, without DOM reflow
+ * reads. The visible PDF canvas is never altered. */
 export const restorePdfUnicodeTextLayer = (
   page: Pick<PDFPageProxy, 'commonObjs'>,
   content: TextContent,
   textDivs: HTMLElement[],
 ): void => {
-  const items = content.items.filter((item): item is TextItem => 'str' in item);
-  const decoded = decodePdfTextItems(page, content);
   let context: CanvasRenderingContext2D | null = null;
-  for (let index = 0; index < items.length; index++) {
-    const item = items[index];
-    const span = textDivs[index];
-    const text = decoded[index].str;
-    if (!span || text === item.str || span.textContent !== item.str) continue;
+  for (const run of decodePdfRuns(page, content)) {
+    const span = textDivs[run.first];
+    const text = run.item.str;
+    if (!span || (text === run.raw && run.first === run.last)) continue;
+    const group = textDivs.slice(run.first, run.last + 1);
+    if (group.length !== run.last - run.first + 1 || group.map(div => div.textContent).join('') !== run.raw) continue;
+    // Avoid joining over marked-content wrappers: keep original layout when
+    // the browser can't represent this run in a single positioned span.
+    if (group.some(div => div.parentElement !== span.parentElement)) continue;
     const fontHeight = Number.parseFloat(span.style.getPropertyValue('--font-height'));
     if (fontHeight > 0 && span.style.fontFamily) {
       context ??= span.ownerDocument.createElement('canvas').getContext('2d');
       if (context) {
         context.font = `${fontHeight}px ${span.style.fontFamily}`;
-        const before = context.measureText(item.str).width;
         const after = context.measureText(text).width;
         const scaleX = Number.parseFloat(span.style.getPropertyValue('--scale-x')) || 1;
-        if (before > 0 && after > 0) span.style.setProperty('--scale-x', String(scaleX * before / after));
+        const originalWidth = run.last > run.first && run.width > 0 ? run.width : context.measureText(run.raw).width * scaleX;
+        if (originalWidth > 0 && after > 0) span.style.setProperty('--scale-x', String(originalWidth / after));
       }
     }
     span.textContent = text;
+    for (const div of group.slice(1)) div.textContent = '';
   }
 };
 

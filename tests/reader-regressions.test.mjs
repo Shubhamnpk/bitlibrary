@@ -2,14 +2,19 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { createServer as createHttpServer, request } from 'node:http';
 import { createServer as createViteServer } from 'vite';
+import { resolve } from 'node:path';
 
-let vite, search, proxy, selection, provider;
+let vite, search, proxy, selection, provider, unicode, zoom, releases, dictionary;
 before(async () => {
-  vite = await createViteServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, ws: false }, appType: 'custom' });
+  vite = await createViteServer({ configFile: false, resolve: {alias: {'@': resolve('src')}}, optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, ws: false }, appType: 'custom' });
   search = await vite.ssrLoadModule('/src/lib/reader-search.ts');
   proxy = (await vite.ssrLoadModule('/api/pdf-proxy.ts')).default;
   selection = await vite.ssrLoadModule('/src/lib/pdf-text-selection.ts');
   provider = await vite.ssrLoadModule('/src/lib/provider-request.ts');
+  unicode = await vite.ssrLoadModule('/src/lib/nepali-unicode.ts');
+  zoom = await vite.ssrLoadModule('/src/lib/pdf-zoom.ts');
+  releases = await vite.ssrLoadModule('/src/lib/github-releases.ts');
+  dictionary = await vite.ssrLoadModule('/src/services/dictionaryLookupService.ts');
 });
 after(async () => { await vite?.close(); });
 
@@ -141,4 +146,61 @@ test('font-aware PDF decoding recovers the reported ASCII-only Nepali word', () 
   assert.deepEqual([...selection.resolvePdfLegacyFonts(page, content)], ['unknown','known']);
   assert.deepEqual(selection.decodePdfTextItems(page, content).map(item => item.str),
     ['English café','नेपाल','नेपाल','कवितामा','कवितामा']);
+});
+
+test('font-specific digits, conjuncts, reph and quotes convert without corrupting real Unicode', () => {
+  assert.equal(unicode.convertPreetiToUnicode('sljtfdf'), 'कवितामा');
+  assert.equal(unicode.convertPreetiToUnicode('æcfdfÆ …5f]/fÚ'), '“आमा” ‘छोरा’');
+  assert.equal(unicode.convertPreetiToUnicode('!@#$%^&*()'), '१२३४५६७८९०');
+  assert.equal(unicode.convertLegacyNepaliToUnicode('1234567890', 'himali'), '१२३४५६७८९०');
+  assert.equal(unicode.convertLegacyNepaliToUnicode('F', 'kantipur'), 'ा');
+  assert.equal(unicode.convertLegacyNepaliToUnicode('F', 'sagarmatha'), 'ँ');
+  assert.equal(unicode.convertLegacyNepaliToUnicode('ƒ„', 'gorkhapatra'), 'र।');
+  assert.equal(unicode.convertPreetiToUnicode('s{'), 'र्क');
+  assert.equal(unicode.convertPreetiToUnicode('lzIff'), 'शिक्षा');
+  assert.equal(unicode.convertPreetiToUnicode('¥'), 'र्‍');
+  assert.equal(unicode.convertPreetiToUnicode('“नेपाल”'), '“नेपाल”');
+  assert.equal(unicode.normalizeNepaliTextToUnicode('“café”'), '“café”');
+  assert.equal(unicode.getLegacyNepaliEncoding('ABCDEF+FONTASY_HIMALI_TT'), 'himali');
+  assert.equal(unicode.getLegacyNepaliEncoding('KrutiDev10'), null);
+  assert.equal(dictionary.normalizeDictionaryQuery('“आमा”'), 'आमा');
+  assert.equal(dictionary.normalizeDictionaryQuery('‘कवितामा’'), 'कवितामा');
+});
+
+test('adjacent glyph fragments decode together and anonymous font evidence carries across pages', () => {
+  const item = (str, x, width, fontName = 'anonymous', hasEOL = false) =>
+    ({fontName, str, hasEOL, width, height: 10, transform:[10,0,0,10,x,20], dir:'ltr'});
+  const page = {commonObjs:{has:()=>false}};
+  const content = {styles:{}, items:[item('g',0,5), item(']',5,3), item('kfn',8,15,'anonymous',true), item('English',0,35,'english',true)]};
+  const decoded = selection.decodePdfTextItems(page, content);
+  assert.deepEqual(decoded.map(item => item.str), ['नेपाल','English']);
+  assert.equal(decoded[0].width, 23);
+  assert.equal(selection.decodePdfTextItems(page, {styles:{},items:[item('sljtfdf',0,35)]})[0].str, 'कवितामा');
+  assert.equal(selection.decodePdfTextItems({commonObjs:{has:()=>false}}, {styles:{},items:[item('sljtfdf',0,35)]})[0].str, 'sljtfdf');
+});
+
+test('wheel modes normalize device deltas and ease predictably to the requested zoom', () => {
+  assert.equal(zoom.wheelDeltaPixels(3, 1), 48);
+  assert.equal(zoom.wheelDeltaPixels(1, 2, 600), 600);
+  assert.ok(zoom.wheelZoomFactor(-120) > 1);
+  assert.ok(Math.abs(zoom.wheelZoomFactor(-8)*zoom.wheelZoomFactor(8)-1)<1e-10);
+  let value = 1;
+  let frames=0;
+  while(value!==2 && frames++<100) { const next = zoom.easePdfZoom(value, 2, 16.7); assert.ok(next>=value && next<=2); value=next; }
+  assert.equal(value, 2);
+  assert.equal(zoom.clampPdfZoom(12), 5);
+});
+
+test('GitHub releases exclude drafts, keep full Markdown, prefer live duplicate tags and retain older local history', () => {
+  const remote = releases.parseGitHubReleases([
+    {tag_name:'v0.8.0', name:'Latest', prerelease:true,published_at:'2026-12-01T00:00:00Z',body:'## Notes'},
+    {tag_name:'v0.7.0', name:'Released',published_at:'2026-10-01T00:00:00Z',body:'- change'},
+    {tag_name:'v0.9.0', draft:true}, {tag_name:'V0.7.0'}, null
+  ]);
+  assert.equal(remote.length,2);
+  assert.equal(remote[0].status,'Pre-release');
+  assert.equal(remote[0].markdown,'## Notes');
+  assert.equal(remote[0].githubUrl,'https://github.com/Shubhamnpk/bitlibrary/releases/tag/v0.8.0');
+  assert.deepEqual(releases.mergeReleaseHistory(remote,[{version:'v0.7.0',title:'Old'}, {version:'v0.6.0',title:'History'}]).map(note=>note.version), ['v0.8.0','v0.7.0','v0.6.0']);
+  assert.throws(()=>releases.parseGitHubReleases({message:'Rate limited'}),/Invalid/);
 });

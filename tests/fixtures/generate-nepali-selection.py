@@ -38,4 +38,8 @@ with TemporaryDirectory() as tmp:
     pdf.setFont('FixtureAnonymous', 21)
     pdf.drawString(30, 310, 'g]kfn sljtfdf')
     pdf.drawString(30, 270, 'sljtfdf')
+    pdf.setFont('FixtureLegacy', 21)
+    pdf.drawString(30, 230, 'æcfdfÆ …5f]/fÚ')
+    pdf.setFont('FixtureUnicode', 21)
+    pdf.drawString(30, 185, '“नेपाल” ‘शिक्षा’')
     pdf.save()

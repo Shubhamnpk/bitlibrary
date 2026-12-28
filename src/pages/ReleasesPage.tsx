@@ -1,13 +1,16 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CheckCircle2, Headphones, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Headphones, Sparkles, Github, RefreshCw, ExternalLink } from 'lucide-react';
 import Seo from '@/components/Seo';
+import { fetchGitHubReleases, GITHUB_RELEASES_PAGE, mergeReleaseHistory, readCachedGitHubReleases, type ReleaseNote } from '@/lib/github-releases';
 
 interface ReleasesPageProps {
   onBack: () => void;
 }
 
-const releaseNotes = [
+const localReleaseNotes: ReleaseNote[] = [
   {
     version: 'v0.6.0',
     title: 'Reading progress, cache system, and library UX',
@@ -96,12 +99,6 @@ const releaseNotes = [
   },
 ];
 
-const releaseStats = [
-  { label: 'Current build', value: 'v0.6.0-beta' },
-  { label: 'Major releases', value: releaseNotes.length.toString() },
-  { label: 'Primary focus', value: 'Reading Progress & Cache' },
-];
-
 const releaseHighlights = [
   {
     title: 'Reading progress tracking',
@@ -120,9 +117,30 @@ const releaseHighlights = [
   },
 ];
 
-const getReleaseAnchor = (version: string) => `release-${version.replace(/\./g, '-').replace(/^v/i, 'v')}`;
+const getReleaseAnchor = (version: string) => `release-${encodeURIComponent(version.replace(/\./g, '-'))}`;
 
 const ReleasesPage: React.FC<ReleasesPageProps> = ({ onBack }) => {
+  const [remote, setRemote] = useState<ReleaseNote[]>(readCachedGitHubReleases);
+  const [state, setState] = useState<'loading' | 'live' | 'fallback'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setState('loading');
+    void fetchGitHubReleases(controller.signal).then(releases => {
+      if (controller.signal.aborted) return;
+      setRemote(releases);
+      setState(releases.length ? 'live' : 'fallback');
+    }).catch(() => {
+      if (!controller.signal.aborted) setState('fallback');
+    });
+    return () => controller.abort();
+  }, [attempt]);
+  const releaseNotes = useMemo(() => mergeReleaseHistory(remote, localReleaseNotes), [remote]);
+  const releaseStats = [
+    { label: 'Latest release', value: remote[0]?.version || localReleaseNotes[0].version },
+    { label: 'Releases shown', value: String(releaseNotes.length) },
+    { label: 'Source', value: state === 'live' ? 'GitHub' : remote.length ? 'Cached releases' : 'Local history' },
+  ];
   return (
     <div className="animate-fade-in pb-24 pt-4 md:pt-6">
       <Seo
@@ -176,7 +194,7 @@ const ReleasesPage: React.FC<ReleasesPageProps> = ({ onBack }) => {
         </header>
 
         <main className="space-y-8">
-          <section className="grid gap-4 md:grid-cols-3">
+          {remote.length === 0 && <section className="grid gap-4 md:grid-cols-3">
             {releaseHighlights.map((highlight) => {
               const Icon = highlight.icon;
 
@@ -190,7 +208,7 @@ const ReleasesPage: React.FC<ReleasesPageProps> = ({ onBack }) => {
                 </article>
               );
             })}
-          </section>
+          </section>}
 
           <div className="grid gap-8 lg:grid-cols-[1fr_18rem]">
             <section className="space-y-4">
@@ -199,7 +217,16 @@ const ReleasesPage: React.FC<ReleasesPageProps> = ({ onBack }) => {
                   <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-bit-accent">Version timeline</p>
                   <h2 className="mt-2 text-2xl font-display font-bold text-bit-text">Shipped changes</h2>
                 </div>
+                <div className="flex items-center gap-2">
+                  <a href={GITHUB_RELEASES_PAGE} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-xs font-semibold text-bit-muted hover:text-bit-accent"><Github size={16} /> GitHub</a>
+                  <button type="button" aria-label="Refresh releases" title="Refresh releases" disabled={state === 'loading'} onClick={() => setAttempt(value => value + 1)} className="rounded-lg border border-bit-border p-2 text-bit-muted hover:text-bit-accent disabled:opacity-50">
+                    <RefreshCw size={15} className={state === 'loading' ? 'animate-spin' : ''}/>
+                  </button>
+                </div>
               </div>
+              <p role="status" className="text-xs leading-5 text-bit-muted">
+                {state === 'loading' ? 'Checking GitHub for new releases…' : state === 'live' ? 'Synced from GitHub · older local history retained' : remote.length ? 'GitHub is unavailable · showing cached releases and local history' : 'GitHub releases unavailable · showing local release history'}
+              </p>
 
               {releaseNotes.map((release) => (
                 <article
@@ -217,17 +244,28 @@ const ReleasesPage: React.FC<ReleasesPageProps> = ({ onBack }) => {
                         </span>
                       </div>
                       <h3 className="mt-2 text-xl font-display font-bold text-bit-text md:text-2xl">{release.title}</h3>
+                      {release.publishedAt && <p className="mt-2 text-xs text-bit-muted">{new Date(release.publishedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}</p>}
                     </div>
+                    {release.githubUrl ? <a href={release.githubUrl} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1.5 text-xs text-bit-accent hover:text-bit-text">View release <ExternalLink size={13}/></a> : <span className="shrink-0 text-[10px] text-bit-muted">Local history</span>}
                   </div>
+                  {release.githubUrl ? (
+                    <div className="prose prose-bit mt-5 max-w-none [overflow-wrap:anywhere] pl-2 text-sm leading-7 text-bit-muted">
+                      {release.markdown ? <ReactMarkdown skipHtml remarkPlugins={[remarkGfm]} components={{
+                        a: ({node: _node, ...props}) => <a {...props} target="_blank" rel="noopener noreferrer"/>,
+                        img: ({alt}) => <span>{alt || 'Release image — view on GitHub'}</span>,
+                      }}>{release.markdown}</ReactMarkdown> : <p>View the release on GitHub for details.</p>}
+                    </div>
+                  ) : <>
                   <p className="mt-4 pl-2 text-sm leading-7 text-bit-muted">{release.summary}</p>
                   <ul className="mt-5 space-y-2 pl-2">
-                    {release.changes.map((change) => (
+                    {(release.changes || []).map((change) => (
                       <li key={change} className="flex gap-3 text-sm leading-6 text-bit-muted">
                         <CheckCircle2 size={14} className="mt-1 shrink-0 text-bit-accent" />
                         <span>{change}</span>
                       </li>
                     ))}
                   </ul>
+                  </>}
                 </article>
               ))}
             </section>

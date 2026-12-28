@@ -15,7 +15,8 @@
     "test:pdf-reader": "node tests/pdf-reader-smoke.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm build",
     "generate-sitemap": "node scripts/generate-sitemap.mjs",
-    "test:audiobooks": "node tests/audiobooks-smoke.mjs"
+    "test:audiobooks": "node tests/audiobooks-smoke.mjs",
+    "test:releases": "node tests/releases-smoke.mjs"
   },
   "dependencies": {
     "@ksedline/turnjs": "^0.1.0",
