@@ -15,6 +15,7 @@ pnpm exec puppeteer browsers install chrome
 pnpm test:pdf-reader
 pnpm test:audiobooks
 pnpm test:releases
+pnpm test:research
 ```
 
 The browser test generates its own small PDFs, starts Vite on a local port,
@@ -35,7 +36,9 @@ It does not measure live provider latency.
 
 The release browser test mocks GitHub success and rate limiting. It checks
 immediate local rendering, Markdown, duplicate tag replacement, draft exclusion,
-HTML safety, persisted cache on reload and local-only fallback in a clean session.
+HTML safety, persisted cache on reload and local-only fallback in a clean session. It also checks nested lists, tables, code blocks, safe link resolution, image fallback and mobile overflow.
+
+The research/credits browser test mocks eight scholarly provider responses, including a delayed preprint and one rate-limited API, testing progressive rendering, query replacement, filters, load-more, saved records, citations, searchable credits and responsive layout.
 
 For manual testing with the development app (`pnpm dev`), try a scanned or
 image-heavy book, a long PDF, a Nepali PDF, a chaptered title, a remote server

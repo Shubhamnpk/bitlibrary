@@ -3,7 +3,8 @@ import { INITIAL_BOOKS } from '@/constants';
 import type { ResourceFormat, ResourceLink } from '@/types/index';
 import { ChapterAudio, ChapterPdf } from '@/types/index';
 import { readCacheEntry, readCacheSnapshot, writeCacheEntry } from '@/lib/storage-manager';
-import { isPdfLikeUrl } from '@/lib/url-utils';
+import { dedupeBooks, isPdfLikeUrl } from '@/lib/url-utils';
+import { withProviderDeadline } from '@/lib/provider-request';
 
 const GUTENDEX_BASE = 'https://gutendex.com/books';
 const GOOGLE_BOOKS_BASE = 'https://www.googleapis.com/books/v1/volumes';
@@ -2654,19 +2655,55 @@ export const searchYoBookResearchWorks = async (query: string, signal?: AbortSig
   }
 };
 
-export const searchAcademicResearch = async (query: string, signal?: AbortSignal): Promise<Book[]> => {
-  const results = await Promise.allSettled([
-    searchYoBookResearchWorks(query, signal),
-    searchArxivPapers(query, signal),
-    searchSemanticScholarPapers(query, signal),
-    searchPubMedCentralArticles(query, signal),
-    searchEuropePmcWorks(query, signal),
-    searchOpenAlexWorks(query, signal),
-    searchCrossrefWorks(query, signal),
-    searchDataCiteWorks(query, signal),
-  ]);
+const researchProviders = [
+  { label: 'YoBook Research', key: 'yobook', search: searchYoBookResearchWorks },
+  { label: 'arXiv', key: 'arxiv', search: searchArxivPapers },
+  { label: 'Semantic Scholar', key: 'semanticscholar', search: searchSemanticScholarPapers },
+  { label: 'PubMed Central', key: 'pubmedcentral', search: searchPubMedCentralArticles },
+  { label: 'Europe PMC', key: 'europepmc', search: searchEuropePmcWorks },
+  { label: 'OpenAlex', key: 'openalex', search: searchOpenAlexWorks },
+  { label: 'Crossref', key: 'crossref', search: searchCrossrefWorks },
+  { label: 'DataCite', key: 'datacite', search: searchDataCiteWorks },
+] as const;
 
-  return results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+export const RESEARCH_SOURCES = researchProviders.map(provider => provider.label);
+export type ResearchProviderStatus = 'pending' | 'complete' | 'unavailable';
+export interface ResearchSearchProgress {
+  results: Book[];
+  providers: Record<string, ResearchProviderStatus>;
+}
+
+/** Publish results as sources settle. Keep append order stable for a reader
+ * inspecting the first result while slower providers are still loading. */
+export const searchAcademicResearch = async (
+  query: string,
+  signal?: AbortSignal,
+  onProgress?: (progress: ResearchSearchProgress) => void,
+): Promise<Book[]> => {
+  const providers: Record<string, ResearchProviderStatus> = Object.fromEntries(RESEARCH_SOURCES.map(source => [source, 'pending']));
+  let results: Book[] = [];
+  await Promise.all(researchProviders.map(async provider => {
+    let books: Book[] = [];
+    let status: ResearchProviderStatus = 'complete';
+    try {
+      books = await withProviderDeadline(async requestSignal => {
+        const result = await provider.search(query, requestSignal);
+        requestSignal.throwIfAborted();
+        return result;
+      }, signal, 9_000);
+      // Most adapters return [] on failure/cooldown; don't misreport that
+      // as a successful empty search. Cached nonempty results remain usable.
+      if (!books.length && isProviderInCooldown(provider.key)) status = 'unavailable';
+    } catch {
+      status = 'unavailable';
+    }
+    if (signal?.aborted) return;
+    providers[provider.label] = status;
+    results = dedupeBooks([...results, ...books]);
+    onProgress?.({ results, providers: { ...providers } });
+  }));
+  signal?.throwIfAborted();
+  return results;
 };
 
 const LEGACY_SHELF_IDS: Record<string, string> = {
