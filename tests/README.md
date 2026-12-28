@@ -1,4 +1,4 @@
-# PDF reader regression checks
+# Reader and audiobook regression checks
 
 Use Node.js 22.13+ (Node 24 is recommended) and pnpm.
 
@@ -13,13 +13,22 @@ or set `PUPPETEER_EXECUTABLE_PATH` to a compatible installed Chromium executable
 ```sh
 pnpm exec puppeteer browsers install chrome
 pnpm test:pdf-reader
+pnpm test:audiobooks
 ```
 
 The browser test generates its own small PDFs, starts Vite on a local port,
 and checks canvas rendering, page navigation, page-only and full-document
 search, bookmark isolation across documents, reading-position restoration,
-desktop/mobile layout transitions, and reload persistence without external
-book providers.
+desktop/mobile layout transitions, reload persistence, mixed Nepali and English
+selection, Unicode grapheme boundaries, legacy font decoding, and dictionary lookup
+without external book providers. The synthetic Nepali PDF includes original test text
+and a deliberately named stand-in legacy font (not an actual Preeti typeface); its
+generation script is in `tests/fixtures`.
+
+The audiobook browser test mocks provider responses, holds Archive and Gutenberg
+back for four seconds, and verifies that other shelves render first, Archive
+metadata requests are bounded, category requests are shared, and load-more works.
+It does not measure live provider latency.
 
 For manual testing with the development app (`pnpm dev`), try a scanned or
 image-heavy book, a long PDF, a Nepali PDF, a chaptered title, a remote server

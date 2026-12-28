@@ -26,6 +26,7 @@ const Harness = () => {
   return <PDFFlipBook
     pdfUrl={`/pdf-regression/${name}.pdf`}
     title={name}
+    onLookupWord={(text) => Object.assign(window, { lookedUpText: text })}
     onStudySnapshotChange={setSnapshot}
     searchRequest={search}
     onSearchResultsChange={setResults}

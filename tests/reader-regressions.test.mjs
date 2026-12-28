@@ -3,11 +3,13 @@ import { after, before, test } from 'node:test';
 import { createServer as createHttpServer, request } from 'node:http';
 import { createServer as createViteServer } from 'vite';
 
-let vite, search, proxy;
+let vite, search, proxy, selection, provider;
 before(async () => {
   vite = await createViteServer({ configFile: false, optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, ws: false }, appType: 'custom' });
   search = await vite.ssrLoadModule('/src/lib/reader-search.ts');
   proxy = (await vite.ssrLoadModule('/api/pdf-proxy.ts')).default;
+  selection = await vite.ssrLoadModule('/src/lib/pdf-text-selection.ts');
+  provider = await vite.ssrLoadModule('/src/lib/provider-request.ts');
 });
 after(async () => { await vite?.close(); });
 
@@ -101,4 +103,30 @@ test('proxy rejects HTML masquerading as PDF and accepts binary PDF query links'
   const binary = await withProxy(() => new Response('%PDF-1.7', { headers: { 'content-type': 'application/octet-stream' } }), { url: 'https://example.com/download?format=pdf' });
   assert.equal(binary.status, 200);
   assert.equal(binary.headers['content-type'], 'application/pdf');
+});
+
+test('mixed PDF selection decodes joined legacy runs but preserves English and Unicode', () => {
+  assert.equal(selection.normalizePdfSelectionPieces([
+    { text: 'English café ', legacy: false },
+    { text: 'g', legacy: true }, { text: ']kfn', legacy: true, breakAfter: true },
+    { text: 'शिक्षा', legacy: false }
+  ]), 'English café नेपाल शिक्षा');
+});
+
+test('PDF selections preserve Unicode graphemes and entire legacy tokens', () => {
+  assert.deepEqual(selection.expandPdfTextOffsets('नेपाल', 1, 2), [0, 2]);
+  assert.deepEqual(selection.expandPdfTextOffsets('🌏 Nepal', 1, 2), [0, 2]);
+  assert.deepEqual(selection.expandPdfTextOffsets('g]kfn lzIff', 1, 2, true), [0, 5]);
+  assert.deepEqual(selection.expandPdfTextOffsets('English text', 1, 3), [1, 3]);
+});
+
+test('provider deadlines and navigation cancellation reach body parsing', async () => {
+  const work = signal => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+  await assert.rejects(provider.withProviderDeadline(work, undefined, 10), /timed out/);
+  const controller = new AbortController();
+  const pending = provider.withProviderDeadline(work, controller.signal, 1000);
+  controller.abort(new Error('Navigated away'));
+  await assert.rejects(pending, /Navigated away/);
 });

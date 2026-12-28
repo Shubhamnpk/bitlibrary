@@ -27,7 +27,7 @@ import {
 } from '@/lib/pdf-reader-storage';
 import { getPreferredSpeechVoiceURI, getSpeechVoiceDisplayName, getSpeechWordAtBoundary, normalizeSpeechMatchText, speakUtterance } from '@/lib/speech';
 import { buildNormalizedPoints, buildSearchSnippet, collectTextNodes, findReaderSearchRanges } from '@/lib/reader-search';
-import { isLegacyNepaliFontName, looksLikeLegacyNepaliText, normalizeNepaliTextToUnicode } from '@/lib/nepali-unicode';
+import { clearActivePdfSelection, createPdfSelectionLayer, readPdfTextSelection, type PdfSelectionLayer } from '@/lib/pdf-text-selection';
 
 export type {
   PdfBackgroundPresetId,
@@ -123,7 +123,7 @@ interface PDFPageCanvasProps {
   searchCaseSensitive?: boolean;
   searchWholeWord?: boolean;
   currentHighlightColor: PdfHighlightColorId;
-  onTextSelection: (selection: PdfPendingTextSelection) => void;
+  onTextSelection: (selection: PdfPendingTextSelection, commit?: boolean) => void;
   onClearTextSelection: () => void;
   onAddTextAnnotation: (page: number, x: number, y: number) => void;
   onAddInkAnnotation: (page: number, points: PdfInkAnnotation['points']) => void;
@@ -496,8 +496,9 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
   const pageRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
   const textLayerRef = useRef<HTMLDivElement | null>(null);
-  const selectionStartRef = useRef<{ x: number; y: number } | null>(null);
-  const hasLegacyNepaliFontRef = useRef(false);
+  const textSelectionLayerRef = useRef<PdfSelectionLayer | null>(null);
+  const selectionPointerRef = useRef<{ id: number; type: string } | null>(null);
+  const lastSelectionRef = useRef('');
   const inkDraftRef = useRef<{ pointerId: number; points: PdfInkAnnotation['points'] } | null>(null);
   const annotationDragRef = useRef<PdfAnnotationDragState | null>(null);
   const eraserDragPointerRef = useRef<number | null>(null);
@@ -721,10 +722,6 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
         canvas.style.width = `${viewport.width}px`;
         canvas.style.height = `${viewport.height}px`;
         canvas.style.imageRendering = 'auto';
-        textLayer.style.width = `${viewport.width}px`;
-        textLayer.style.height = `${viewport.height}px`;
-        textLayer.style.setProperty('--scale-factor', String(fitScale));
-        textLayer.style.setProperty('--total-scale-factor', String(fitScale));
         context.imageSmoothingEnabled = true;
         context.imageSmoothingQuality = 'high';
 
@@ -760,7 +757,8 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
       clearTextLayerSelection();
       textLayerRef.current?.replaceChildren();
       speechSpanMetricsRef.current = [];
-      hasLegacyNepaliFontRef.current = false;
+      textSelectionLayerRef.current = null;
+      lastSelectionRef.current = '';
       clearSpeechHighlight();
       setSearchHighlightRects([]);
       return;
@@ -783,16 +781,15 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
 
         clearTextLayerSelection();
         textLayer.replaceChildren();
-        textLayer.style.width = `${viewport.width}px`;
-        textLayer.style.height = `${viewport.height}px`;
+        textSelectionLayerRef.current = null;
+        lastSelectionRef.current = '';
         textLayer.style.setProperty('--scale-factor', String(fitScale));
-        textLayer.style.setProperty('--total-scale-factor', String(fitScale));
+        textLayer.style.setProperty('--total-scale-factor', String(fitScale * page.userUnit));
 
+        const textContent = await page.getTextContent({ includeMarkedContent: true, disableNormalization: true });
+        if (cancelled) return;
         pdfTextLayer = new pdfjsLib.TextLayer({
-          textContentSource: page.streamTextContent({
-            includeMarkedContent: true,
-            disableNormalization: true,
-          }),
+          textContentSource: textContent,
           container: textLayer,
           viewport,
         });
@@ -800,60 +797,14 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
         await pdfTextLayer.render();
         if (cancelled) return;
 
-        // Detect legacy non-Unicode Nepali fonts (Preeti, Kantipur, Sagarmatha, etc.)
-        // after render completes so text layer streaming is never interrupted.
-        let usesLegacyNepaliFont = false;
-        try {
-          const textContent = await page.getTextContent({ includeMarkedContent: true });
-          if (textContent?.styles) {
-            usesLegacyNepaliFont = Object.entries(textContent.styles).some(([fontKey, style]) => {
-              if (isLegacyNepaliFontName((style as { fontFamily?: string })?.fontFamily)) {
-                return true;
-              }
-              try {
-                const fontObj = page.commonObjs?.get?.(fontKey) as { name?: string } | undefined;
-                if (isLegacyNepaliFontName(fontObj?.name)) {
-                  return true;
-                }
-              } catch {
-                // commonObjs.get throws if the font object isn't loaded yet.
-              }
-              return false;
-            });
-          }
-          if (!usesLegacyNepaliFont && textContent?.items?.length) {
-            const sampleText = textContent.items
-              .map((item) => ('str' in item ? item.str : ''))
-              .join(' ')
-              .slice(0, 600);
-            if (looksLikeLegacyNepaliText(sampleText)) {
-              usesLegacyNepaliFont = true;
-            }
-          }
-        } catch {
-          usesLegacyNepaliFont = false;
-        }
-        if (cancelled) return;
-        hasLegacyNepaliFontRef.current = usesLegacyNepaliFont;
-        if (usesLegacyNepaliFont) {
-          // Walk ONLY leaf text nodes so wrapper spans (like .markedContent)
-          // never have their positioned child presentation <span>s wiped out.
-          const walker = textLayer.ownerDocument.createTreeWalker(
-            textLayer,
-            NodeFilter.SHOW_TEXT,
-          );
-          let textNode = walker.nextNode();
-          while (textNode) {
-            const raw = textNode.nodeValue;
-            if (raw) {
-              const normalized = normalizeNepaliTextToUnicode(raw, { forceLegacy: true });
-              if (normalized !== raw) {
-                textNode.nodeValue = normalized;
-              }
-            }
-            textNode = walker.nextNode();
-          }
-        }
+        // Never replace the text in PDF.js positioned spans: the glyph widths
+        // are measured against the original characters and PDF coordinates.
+        // Decode precisely the selected font runs when extracting/copying.
+        textSelectionLayerRef.current = createPdfSelectionLayer(page, textContent, pdfTextLayer.textDivs);
+        const endOfContent = textLayer.ownerDocument.createElement('div');
+        endOfContent.className = 'endOfContent';
+        endOfContent.setAttribute('aria-hidden', 'true');
+        textLayer.append(endOfContent);
 
         setTextLayerGeneration((generation) => generation + 1);
       } catch (textLayerError) {
@@ -891,108 +842,128 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
     if (annotationTool !== 'erase') setEraserPoint(null);
   }, [annotationTool]);
 
-  const handleTextPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!textSelectionEnabled) return;
-    if (!event.isPrimary) return;
-    selectionStartRef.current = { x: event.clientX, y: event.clientY };
-    if (event.pointerType !== 'touch') {
-      clearTextLayerSelection();
-    }
-  };
-
-  const captureTextLayerSelection = () => {
-    const selection = window.getSelection();
-    const pageElement = contentRef.current;
+  const captureTextLayerSelection = useCallback((commit = false) => {
     const textLayer = textLayerRef.current;
-    if (!selection || selection.isCollapsed || !pageElement || !textLayer || selection.rangeCount === 0) {
-      clearTextLayerSelection();
-      return;
-    }
-    if (!textLayer.contains(selection.anchorNode) || !textLayer.contains(selection.focusNode)) {
-      clearTextLayerSelection();
-      return;
-    }
+    const content = contentRef.current;
+    const selection = textLayer?.ownerDocument.getSelection();
+    const metadata = textSelectionLayerRef.current;
+    if (!selection || selection.isCollapsed || !selection.rangeCount || !textLayer || !content || !metadata) return;
+    // The anchor identifies the page where the gesture began. If the drag
+    // finishes outside the page, extract only ranges belonging to that page.
+    if (!textLayer.contains(selection.anchorNode)) return;
+    const { text, rects: clientRects } = readPdfTextSelection(metadata, selection.getRangeAt(0));
+    if (!text) return;
+    const bounds = content.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0) return;
+    const visible = clientRects.map((rect) => ({
+      left: Math.max(rect.left, bounds.left),
+      top: Math.max(rect.top, bounds.top),
+      right: Math.min(rect.right, bounds.right),
+      bottom: Math.min(rect.bottom, bounds.bottom),
+    })).filter((rect) => rect.right > rect.left && rect.bottom > rect.top);
+    const rects = normalizePdfSelectionRects(visible.map((rect) => ({
+      x: (rect.left - bounds.left) / bounds.width * 100,
+      y: (rect.top - bounds.top) / bounds.height * 100,
+      width: (rect.right - rect.left) / bounds.width * 100,
+      height: (rect.bottom - rect.top) / bounds.height * 100,
+    })));
+    if (!rects.length) return;
+    const signature = JSON.stringify([text, rects]);
+    if (signature === lastSelectionRef.current && !commit) return;
+    lastSelectionRef.current = signature;
 
-    const selectedText = normalizeNepaliTextToUnicode(
-      selection.toString().replace(/\s+/g, ' ').trim(),
-      { forceLegacy: hasLegacyNepaliFontRef.current },
-    );
-    if (!selectedText) {
-      clearTextLayerSelection();
-      return;
-    }
-
-    const pageBounds = pageElement.getBoundingClientRect();
-    const rects = normalizePdfSelectionRects(Array.from(selection.getRangeAt(0).getClientRects())
-      .map((rect) => {
-        const left = Math.max(rect.left, pageBounds.left);
-        const top = Math.max(rect.top, pageBounds.top);
-        const right = Math.min(rect.right, pageBounds.right);
-        const bottom = Math.min(rect.bottom, pageBounds.bottom);
-
-        return {
-          x: ((left - pageBounds.left) / pageBounds.width) * 100,
-          y: ((top - pageBounds.top) / pageBounds.height) * 100,
-          width: ((right - left) / pageBounds.width) * 100,
-          height: ((bottom - top) / pageBounds.height) * 100,
-        };
-      })
-      .filter((rect) => rect.width > 0.2 && rect.height > 0.2));
-
-    if (!rects.length) {
-      clearTextLayerSelection();
-      return;
-    }
-    const selectionRect = selection.getRangeAt(0).getBoundingClientRect();
+    const left = Math.min(...visible.map((rect) => rect.left));
+    const right = Math.max(...visible.map((rect) => rect.right));
+    const top = Math.min(...visible.map((rect) => rect.top));
+    const bottom = Math.max(...visible.map((rect) => rect.bottom));
+    const toolbarWidth = Math.min(300, window.innerWidth - 24);
     onTextSelection({
       page: pageNumber,
-      text: selectedText,
+      text,
       rects,
       popover: {
-        x: Math.max(12, Math.min(window.innerWidth - 220, selectionRect.left + selectionRect.width / 2 - 110)),
-        y: Math.max(12, selectionRect.top - 52),
+        x: Math.max(12, Math.min(window.innerWidth - toolbarWidth - 12, (left + right - toolbarWidth) / 2)),
+        y: Math.max(12, Math.min(window.innerHeight - 60, top >= 70 ? top - 56 : bottom + 12)),
       },
-    });
-    clearTextLayerSelection();
-  };
+    }, commit);
+  }, [onTextSelection, pageNumber]);
 
-  const handleTextPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!textSelectionEnabled) return;
-    const start = selectionStartRef.current;
-    selectionStartRef.current = null;
-
-    const isTouch = event.pointerType === 'touch';
-
-    if (!isTouch && start) {
-      const dragDistance = Math.hypot(event.clientX - start.x, event.clientY - start.y);
-      if (dragDistance < 4) {
-        // A stationary click only counts as a selection when the browser has already
-        // established one, e.g. a double-click word selection. Otherwise clear it.
-        const selection = window.getSelection();
-        const textLayer = textLayerRef.current;
-        const hasWordSelection = Boolean(
-          selection
-          && !selection.isCollapsed
-          && textLayer
-          && selection.rangeCount > 0
-          && textLayer.contains(selection.anchorNode)
-          && textLayer.contains(selection.focusNode)
-        );
-        if (!hasWordSelection) {
-          clearTextLayerSelection();
+  useEffect(() => {
+    const layer = textLayerRef.current;
+    if (!textSelectionEnabled || !shouldRender || !layer) return;
+    const doc = layer.ownerDocument;
+    let timer: number | undefined;
+    let commitPending = false;
+    const scheduleCapture = (commit = false) => {
+      commitPending ||= commit;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const commitSelection = commitPending;
+        commitPending = false;
+        const selection = doc.getSelection();
+        if (selection?.isCollapsed && lastSelectionRef.current) {
+          lastSelectionRef.current = '';
           onClearTextSelection();
           return;
         }
-      }
-    }
+        captureTextLayerSelection(commitSelection);
+      }, commit ? 0 : 130);
+    };
+    const handleSelectionChange = () => {
+      if (selectionPointerRef.current?.type === 'mouse') return;
+      if (layer.contains(doc.getSelection()?.anchorNode ?? null) || lastSelectionRef.current) scheduleCapture();
+    };
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      selectionPointerRef.current = { id: event.pointerId, type: event.pointerType };
+      // Do not remove the existing DOM selection here: double-click and
+      // touch handles rely on the browser retaining it between gestures.
+      window.clearTimeout(timer);
+      commitPending = false;
+    };
+    const handlePointerEnd = (event: PointerEvent) => {
+      const pointer = selectionPointerRef.current;
+      if (!pointer || pointer.id !== event.pointerId) return;
+      selectionPointerRef.current = null;
+      scheduleCapture(pointer.type === 'mouse' && event.type === 'pointerup');
+    };
+    const stopFlipMouse = (event: MouseEvent) => {
+      if (event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey) event.stopPropagation();
+    };
+    const stopFlipTouch = (event: TouchEvent) => {
+      if (event.touches.length === 1) event.stopPropagation();
+    };
+    const handleCopy = (event: ClipboardEvent) => {
+      const selection = doc.getSelection();
+      const metadata = textSelectionLayerRef.current;
+      if (!selection || selection.isCollapsed || !selection.rangeCount || !metadata || !layer.contains(selection.anchorNode)) return;
+      const { text } = readPdfTextSelection(metadata, selection.getRangeAt(0));
+      if (!text || !event.clipboardData) return;
+      event.clipboardData.setData('text/plain', text);
+      event.preventDefault();
+    };
 
-    captureTextLayerSelection();
-  };
-
-  const handleTextDoubleClick = () => {
-    if (!textSelectionEnabled) return;
-    captureTextLayerSelection();
-  };
+    // Native listeners run before Turn.js's ancestor handlers. React's
+    // delegated mouse handler ran too late to prevent accidental page flips.
+    layer.addEventListener('mousedown', stopFlipMouse);
+    layer.addEventListener('touchstart', stopFlipTouch, { passive: true });
+    layer.addEventListener('pointerdown', handlePointerDown);
+    doc.addEventListener('pointerup', handlePointerEnd);
+    doc.addEventListener('pointercancel', handlePointerEnd);
+    doc.addEventListener('selectionchange', handleSelectionChange);
+    doc.addEventListener('copy', handleCopy);
+    return () => {
+      window.clearTimeout(timer);
+      selectionPointerRef.current = null;
+      layer.removeEventListener('mousedown', stopFlipMouse);
+      layer.removeEventListener('touchstart', stopFlipTouch);
+      layer.removeEventListener('pointerdown', handlePointerDown);
+      doc.removeEventListener('pointerup', handlePointerEnd);
+      doc.removeEventListener('pointercancel', handlePointerEnd);
+      doc.removeEventListener('selectionchange', handleSelectionChange);
+      doc.removeEventListener('copy', handleCopy);
+    };
+  }, [captureTextLayerSelection, onClearTextSelection, shouldRender, textSelectionEnabled]);
 
   const getAnnotationPoint = (event: React.PointerEvent<HTMLElement>) => {
     const content = contentRef.current;
@@ -1185,19 +1156,6 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
                 userSelect: textSelectionEnabled ? 'text' : undefined,
                 WebkitUserSelect: textSelectionEnabled ? 'text' : undefined,
               } as React.CSSProperties}
-              onPointerDown={handleTextPointerDown}
-              onMouseDown={(event) => {
-                // Stop jQuery Turn.js from intercepting left-drags while selecting text.
-                if (textSelectionEnabled && event.button === 0) {
-                  event.stopPropagation();
-                }
-              }}
-              onPointerUp={handleTextPointerUp}
-              onDoubleClick={handleTextDoubleClick}
-              onPointerCancel={() => {
-                selectionStartRef.current = null;
-                clearTextLayerSelection();
-              }}
             />
             {pendingSelectionRects.length > 0 && (
               <div className="pointer-events-none absolute inset-0 z-[4]" aria-hidden="true">
@@ -1637,6 +1595,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
   }, [pendingTextSelection, studyState.textHighlights]);
 
   const clearPendingPdfSelection = useCallback((stopSelectedSpeech = false) => {
+    clearActivePdfSelection();
     setPendingTextSelection(null);
     setSelectionColorMenuOpen(false);
     if (
@@ -1967,8 +1926,8 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
 
   useEffect(() => {
     currentPageRef.current = currentPage;
-    setPendingTextSelection(null);
-  }, [currentPage]);
+    clearPendingPdfSelection();
+  }, [currentPage, clearPendingPdfSelection]);
 
   useEffect(() => {
     if (!pdfTextSelectionEnabled) clearPendingPdfSelection(true);
@@ -2702,15 +2661,17 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
         ...current.textHighlights,
       ].slice(0, 250),
     }));
-    setPendingTextSelection(null);
-  }, [highlightColor]);
+    clearPendingPdfSelection();
+  }, [clearPendingPdfSelection, highlightColor]);
 
   const handlePdfClearTextSelection = useCallback(() => {
     clearPendingPdfSelection(true);
   }, [clearPendingPdfSelection]);
 
-  const handlePdfTextSelection = useCallback((selection: PdfPendingTextSelection) => {
-    if (studyPanelOpen && annotationTool === 'highlight') {
+  const handlePdfTextSelection = useCallback((selection: PdfPendingTextSelection, commit = false) => {
+    // Touch handles and keyboard selections need an explicit confirmation:
+    // auto-highlighting every selectionchange would save half-formed ranges.
+    if (commit && studyPanelOpen && annotationTool === 'highlight') {
       addTextHighlight(selection);
       return;
     }
@@ -2732,8 +2693,8 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
       ...current,
       textHighlights: current.textHighlights.filter((highlight) => !removable.has(highlight.id)),
     }));
-    setPendingTextSelection(null);
-  }, []);
+    clearPendingPdfSelection();
+  }, [clearPendingPdfSelection]);
 
   const addTextAnnotation = useCallback((page: number, x: number, y: number) => {
     const now = Date.now();
@@ -3057,6 +3018,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
       const tagName = target?.tagName.toLowerCase();
       if (target?.isContentEditable || tagName === 'input' || tagName === 'textarea' || tagName === 'select') return;
 
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if (event.key === 'Escape' && pdfSpeechStatus !== 'idle') {
         event.preventDefault();
         stopPdfSpeech();
@@ -3436,7 +3398,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
       {pendingTextSelection && (
         <div
           className="fixed z-[10080] flex max-w-[min(24rem,calc(100vw-1.5rem))] items-center gap-1 rounded-full border border-bit-border bg-bit-panel/95 p-1.5 text-bit-text shadow-2xl shadow-black/35 backdrop-blur-xl"
-          style={{ left: pendingTextSelection.popover.x, top: Math.max(12, window.innerWidth < 760 ? pendingTextSelection.popover.y - 12 : pendingTextSelection.popover.y) }}
+          style={{ left: pendingTextSelection.popover.x, top: pendingTextSelection.popover.y }}
           data-pdf-selection-popover
           onMouseDown={(event) => event.preventDefault()}
           role="toolbar"

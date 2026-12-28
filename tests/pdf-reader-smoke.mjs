@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { createServer } from 'vite';
 import puppeteer from 'puppeteer';
@@ -16,6 +17,7 @@ async function makePdf(labels) {
 const pdfs = {
   one: await makePdf(['Alpha First', 'Alpha Second', 'Other Third', 'Alpha Fourth', 'Fifth']),
   two: await makePdf(['Different PDF', 'Other PDF']),
+  nepali: await readFile(new URL('./fixtures/nepali-selection.pdf', import.meta.url)),
 };
 const server = await createServer({
   server: { host: '127.0.0.1', port: 0 },
@@ -85,8 +87,33 @@ try {
   await page.reload();
   await waitPage(4, 5);
   assert.equal(await page.evaluate(() => window.pdfSnapshot.bookmarkCount), 1);
+  await page.evaluate(() => window.switchPdf('nepali'));
+  await waitPage(1, 1);
+  await page.waitForFunction(() => [...document.querySelectorAll('.bit-pdf-text-layer span')].some(span => span.textContent.includes('नेपाल')));
+  const selectAndCopy = (needle, start, end) => page.evaluate(({ needle, start, end }) => {
+    const span = [...document.querySelectorAll('.bit-pdf-text-layer span')].find(span => span.textContent.includes(needle));
+    const node = span.firstChild;
+    const offset = node.data.indexOf(needle);
+    const range = document.createRange();
+    range.setStart(node, offset + start); range.setEnd(node, offset + end);
+    const selection = window.getSelection();
+    selection.removeAllRanges(); selection.addRange(range);
+    const event = new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+    document.dispatchEvent(event);
+    return event.clipboardData.getData('text/plain');
+  }, { needle, start, end });
+  assert.equal(await selectAndCopy('नेपाल', 1, 2), 'ने');
+  await page.waitForSelector('[aria-label="Look up selected word"]', { visible: true });
+  assert.equal(await page.evaluate(() => window.getSelection().isCollapsed), false);
+  await page.click('[aria-label="Look up selected word"]');
+  await page.waitForFunction(() => window.lookedUpText === 'ने');
+  assert.equal(await selectAndCopy('English text', 0, 7), 'English');
+  assert.equal(await selectAndCopy('g]kfn', 1, 2), 'नेपाल');
+  await page.waitForSelector('[aria-label="Look up selected word"]', { visible: true });
+  await page.click('[aria-label="Look up selected word"]');
+  await page.waitForFunction(() => window.lookedUpText === 'नेपाल');
   assert.deepEqual(pageErrors, []);
-  console.log('PDF browser regression passed: render, navigation, search, chapter isolation, restored position, and desktop/mobile transitions.');
+  console.log('PDF browser regression passed: render, navigation, search, chapter isolation, restored position, and desktop/mobile transitions, Unicode and legacy Nepali selection, English copying, and lookup.');
 } finally {
   await browser?.close();
   await server.close();
