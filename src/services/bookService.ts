@@ -181,12 +181,21 @@ const toOptionalText = (value: unknown): string | undefined => {
   return text || undefined;
 };
 
-const getAbsoluteYoBookAssetUrl = (url?: string | null): string | undefined => {
-  if (!url) return undefined;
-  if (/^https?:\/\//i.test(url)) return url;
-  if (url.startsWith('/')) return `${YOBOOK_BASE}${url}`;
-  return url;
+const getAbsoluteYoBookAssetUrl = (value: unknown): string | undefined => {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  try {
+    const url = new URL(value.trim(), YOBOOK_BASE);
+    return /^https?:$/.test(url.protocol) ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
 };
+
+const getYoBookDownloadUrls = (value: unknown): string[] => [
+  ...new Set((Array.isArray(value) ? value : [value])
+    .map(getAbsoluteYoBookAssetUrl)
+    .filter((url): url is string => Boolean(url))),
+];
 
 
 
@@ -510,6 +519,9 @@ const YOBOOK_SOURCE_LABELS: Record<string, string> = {
   'pustakalaya-other-educational': 'Pustakalaya Educational',
   'cdc-library': 'CDC Library',
   'ncert-official': 'NCERT',
+  'standard-ebooks': 'Standard Ebooks',
+  openstax: 'OpenStax',
+  bccampus: 'BCcampus',
   tu: 'Tribhuvan University',
   'tu-report': 'Tribhuvan University Reports',
   tucl: 'Tribhuvan University',
@@ -1573,24 +1585,26 @@ const enrichWithUnpaywall = async (books: Book[], signal?: AbortSignal): Promise
   return enriched;
 };
 
-const mapYoBookToBook = (item: any): Book => {
+export const mapYoBookToBook = (item: any): Book => {
   const grade = getGradeFromValue(item.grade);
   const subject = toText(item.subject, item.category || 'Textbook');
-  const curriculum = toText(item.curriculum, item.country === 'in' || item.source === 'ncert-official' ? 'NCERT' : 'CDC Nepal');
+  const curriculum = toText(item.curriculum, item.source === 'ncert-official' || (grade && item.country === 'in') ? 'NCERT' : grade && (!item.country || item.country === 'np') ? 'CDC Nepal' : '');
   const language = toText(item.language, 'en');
   const questionPapers = mapQuestionPapers(item.question_papers);
   const isQuestionPaperCollection = questionPapers.length > 0;
   const pdfUrl = getAbsoluteYoBookAssetUrl(item.pdfUrl);
   const audioUrl = getAbsoluteYoBookAssetUrl(item.audioUrl);
   const readUrl = getAbsoluteYoBookAssetUrl(item.readUrl);
-  const directDownloadUrl = getAbsoluteYoBookAssetUrl(item.downloadUrl);
+  const directDownloadUrls = getYoBookDownloadUrls(item.downloadUrl);
+  const directDownloadUrl = directDownloadUrls.find(isPdfLikeUrl) || directDownloadUrls[0];
   const zipUrl = getAbsoluteYoBookAssetUrl(item.zipUrl);
   const derivedNcertChapterPdfUrls = getNcertChapterPdfUrlsFromZipUrl(zipUrl);
-  const chapterPdfUrls = Array.isArray(item.chapterPdfUrls)
-    ? item.chapterPdfUrls
+  const chapterItems = Array.isArray(item.chapterDownloadUrls) ? item.chapterDownloadUrls : item.chapterPdfUrls;
+  const chapterPdfUrls = Array.isArray(chapterItems)
+    ? chapterItems
       .map((chapter: any) => ({
         title: toText(chapter?.title, 'Chapter'),
-        pdfUrl: getAbsoluteYoBookAssetUrl(chapter?.pdfUrl) || '',
+        pdfUrl: getYoBookDownloadUrls(chapter?.downloadUrl ?? chapter?.pdfUrl).find(isPdfLikeUrl) || '',
       }))
       .filter((chapter: { title: string; pdfUrl: string }) => isPdfLikeUrl(chapter.pdfUrl))
     : derivedNcertChapterPdfUrls;
@@ -1612,23 +1626,31 @@ const mapYoBookToBook = (item: any): Book => {
     category,
     curriculum,
     sourceLabel,
-    'Nepali Curriculum',
+    curriculum === 'CDC Nepal' ? 'Nepali Curriculum' : undefined,
     curriculum === 'NCERT' ? 'NCERT Curriculum' : undefined,
-    'CEHRD',
-    'Pustakalaya',
+    sourceKey.startsWith('cehrd-') ? 'CEHRD' : undefined,
+    sourceKey.startsWith('pustakalaya-') ? 'Pustakalaya' : undefined,
     ...keywords,
   ].filter((value, index, list): value is string => Boolean(value) && list.indexOf(value as string) === index);
   const pdfReadUrl = isPdfLikeUrl(readUrl) ? readUrl : undefined;
-  const primaryResourceUrl = isQuestionPaperCollection ? undefined : (pdfUrl || directDownloadUrl || chapterPdfUrl || audioUrl || readUrl || sourceUrl);
+  const primaryResourceUrl = isQuestionPaperCollection ? undefined : (pdfUrl || directDownloadUrls.find(isPdfLikeUrl) || chapterPdfUrl || audioUrl || readUrl || directDownloadUrl || sourceUrl);
   const downloadResourceUrl = isQuestionPaperCollection ? undefined : (directDownloadUrl || pdfUrl || pdfReadUrl);
   const resourceLinks = isQuestionPaperCollection ? [] : buildResearchResourceLinks([
     { url: pdfUrl, type: 'application/pdf', label: 'PDF', provider: sourceLabel, relation: 'download' },
-    { url: directDownloadUrl, type: isPdfLikeUrl(directDownloadUrl) ? 'application/pdf' : undefined, label: 'Download', provider: sourceLabel, relation: 'download' },
+    ...directDownloadUrls.map((url) => ({
+      url,
+      type: isPdfLikeUrl(url) ? 'application/pdf' : /\.azw3(?:$|[?#])/i.test(url) ? 'package' : undefined,
+      label: isPdfLikeUrl(url) ? 'PDF' : /\.kepub\.epub(?:$|[?#])/i.test(url) ? 'KEPUB'
+        : /_advanced\.epub(?:$|[?#])/i.test(url) ? 'Advanced EPUB'
+        : isResearchEpubUrl(url) ? 'EPUB' : /\.azw3(?:$|[?#])/i.test(url) ? 'AZW3 (Kindle)' : 'Download',
+      provider: sourceLabel,
+      relation: 'download' as const,
+    })),
     { url: pdfReadUrl, type: 'application/pdf', label: 'Reader PDF', provider: sourceLabel, relation: 'download' },
     ...chapterPdfUrls.map((chapter: ChapterPdf) => ({ url: chapter.pdfUrl, type: 'application/pdf', label: chapter.title, provider: sourceLabel, relation: 'download' as const })),
     { url: zipUrl, label: 'Package', provider: sourceLabel, relation: 'download' },
     { url: audioUrl, label: 'Audio', provider: sourceLabel, relation: 'download' },
-    { url: readUrl && !pdfReadUrl ? readUrl : undefined, label: 'Reader', provider: sourceLabel, relation: 'reader' },
+    { url: readUrl && !pdfReadUrl ? readUrl : undefined, type: sourceKey === 'standard-ebooks' || sourceKey === 'openstax' ? 'text/html' : undefined, label: 'Reader', provider: sourceLabel, relation: 'reader' },
     { url: sourceUrl || detailUrl, label: 'source page', provider: sourceLabel, relation: 'source' },
   ], sourceLabel);
 
@@ -1647,7 +1669,7 @@ const mapYoBookToBook = (item: any): Book => {
     coverUrl,
     subjects,
     keywords,
-    bookshelves: [grade ? `Class ${grade}` : '', item.level ? `Level ${item.level}` : '', curriculum, sourceLabel, 'Nepali Curriculum'].filter(Boolean),
+    bookshelves: [grade ? `Class ${grade}` : '', item.level ? `Level ${item.level}` : '', curriculum, sourceLabel, curriculum === 'CDC Nepal' ? 'Nepali Curriculum' : ''].filter(Boolean),
     externalUrl: primaryResourceUrl,
     downloadUrl: downloadResourceUrl,
     resourceLinks,
