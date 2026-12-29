@@ -295,6 +295,17 @@ const getRouteSeo = (pathname: string, searchQuery: string): SeoProps => {
     };
   }
 
+  if (pathname === '/papers') {
+    return {
+      title: 'Past Exam Papers and Model Questions | BitLibrary',
+      description: 'Browse individual question papers by institution, subject, exam year and type. Open verified PDF or original source links from the YoBook archive.',
+      canonicalPath: '/papers',
+      locale: 'en_US',
+      keywords: ['Nepal question papers', 'past exams', 'model questions', 'Loksewa', 'NEB', 'university papers'],
+      structuredData: [createBreadcrumbSchema([{ name: 'BitLibrary', path: '/' }, { name: 'Papers', path: '/papers' }])],
+    };
+  }
+
   if (pathname === '/research') {
     return {
       title: searchQuery

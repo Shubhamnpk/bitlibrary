@@ -17,6 +17,7 @@ const CRITICAL_ROUTES = [
   '/curriculum/subjects',
   '/about',
   '/research',
+  '/papers',
   '/blog',
   '/dictionary',
   '/sources',

@@ -53,6 +53,7 @@ const Footer: React.FC<FooterProps> = ({ isReaderActive }) => {
                 <li><Link to="/audiobooks" className="hover:text-bit-accent transition-all">AUDIOBOOKS</Link></li>
                 <li><Link to="/mylibrary" className="hover:text-bit-accent transition-all">MY LIBRARY</Link></li>
                 <li><Link to="/dictionary" className="hover:text-bit-accent transition-all">DICTIONARY</Link></li>
+                <li><Link to="/papers" className="hover:text-bit-accent transition-all">PAPERS</Link></li>
                 <li><Link to="/research" className="hover:text-bit-accent transition-all">RESEARCH</Link></li>
                 <li><Link to="/search?q=public%20domain%20classics" className="hover:text-bit-accent transition-all">PUBLIC DOMAIN CLASSICS</Link></li>
               </ul>
