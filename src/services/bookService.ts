@@ -1769,21 +1769,19 @@ const fetchYoBookEndpointPage = async (endpoint: 'textbooks' | 'teacher-guides',
     full: 'true',
   });
   const response = await fetch(`${YOBOOK_BASE}/api/${endpoint}?${params.toString()}`, { signal });
-  if (!response.ok) {
-    markProviderFailure('yobook', response.status);
-    return { items: [], pages: 0 };
-  }
-
+  if (!response.ok) throw new Error(`YoBook ${endpoint} returned HTTP ${response.status}.`);
   const data = await response.json();
-  return {
-    items: Array.isArray(data.data) ? data.data : [],
-    pages: Number(data.meta?.pages || 1),
-  };
+  const pages = Number(data.meta?.pages ?? 1);
+  if (!Array.isArray(data.data) || !Number.isSafeInteger(pages) || pages < 0) {
+    throw new Error('YoBook returned an invalid curriculum page.');
+  }
+  return { items: data.data, pages };
 };
 
 export interface YoBookGradeCollection {
   rows: Record<number, Book[]>;
   ungraded: Book[];
+  availability?: 'fallback' | 'partial' | 'stale';
 }
 
 const booksToGradeCollection = (books: Book[]): YoBookGradeCollection => {
@@ -1811,33 +1809,112 @@ const booksToGradeCollection = (books: Book[]): YoBookGradeCollection => {
   return { rows, ungraded };
 };
 
+
+const YOBOOK_SOURCE_BASE = 'https://raw.githubusercontent.com/Shubhamnpk/yobook-api/main/data';
+const CURRICULUM_SOURCE_FILES = {
+  textbooks: [
+    'cehrd_learning.json',
+    'Course Materials/pus_textbooks.json',
+    'Course Materials/ncert_textbooks.json',
+  ],
+  'teacher-guides': [
+    'Teaching Materials/cdc_teacher-guides.json',
+    'Teaching Materials/pus_teachers-guides.json',
+  ],
+} as const;
+
+const hasCurriculumBooks = (collection: YoBookGradeCollection | null | undefined): collection is YoBookGradeCollection =>
+  Boolean(collection && (collection.ungraded.length || Object.values(collection.rows).some(books => books.length)));
+
+const mergeCurriculumCollections = (fresh: YoBookGradeCollection, stale: YoBookGradeCollection): YoBookGradeCollection => {
+  const rows: Record<number, Book[]> = {};
+  for (const grade of new Set([...Object.keys(fresh.rows), ...Object.keys(stale.rows)].map(Number))) {
+    rows[grade] = dedupeBooks([...(fresh.rows[grade] || []), ...(stale.rows[grade] || [])]);
+  }
+  return { rows, ungraded: dedupeBooks([...fresh.ungraded, ...stale.ungraded]) };
+};
+
+const readCurriculumCache = (key: string): { data: YoBookGradeCollection; timestamp: number } | null => {
+  const memory = cache[key];
+  if (hasCurriculumBooks(memory?.data as YoBookGradeCollection | undefined)) return memory;
+  if (typeof window === 'undefined') return null;
+  try {
+    const saved = readCacheSnapshot('api')[getStorageKey(key)];
+    const data = saved?.data as YoBookGradeCollection | undefined;
+    return saved && hasCurriculumBooks(data) ? { data, timestamp: saved.timestamp } : null;
+  } catch {
+    return null;
+  }
+};
+
+const fetchCurriculumSourceFallback = async (endpoint: keyof typeof CURRICULUM_SOURCE_FILES, signal?: AbortSignal): Promise<YoBookGradeCollection> => {
+  const key = `yobook-${endpoint}-source-fallback-v1`;
+  const cached = getFromCache<YoBookGradeCollection>(key);
+  if (hasCurriculumBooks(cached)) return { ...cached, availability: 'fallback' };
+
+  const results = await Promise.allSettled(CURRICULUM_SOURCE_FILES[endpoint].map(file =>
+    withProviderDeadline(async requestSignal => {
+      const url = `${YOBOOK_SOURCE_BASE}/${file.split('/').map(encodeURIComponent).join('/')}`;
+      const response = await fetch(url, { signal: requestSignal });
+      if (!response.ok) throw new Error(`YoBook source snapshot returned HTTP ${response.status}.`);
+      const records: unknown = await response.json();
+      if (!Array.isArray(records)) throw new Error('Invalid YoBook source snapshot.');
+      return records.filter(record => record && typeof record.id === 'string' && typeof record.title === 'string');
+    }, signal, 8_000)
+  ));
+  signal?.throwIfAborted();
+  const books = dedupeBooks(results.flatMap(result => result.status === 'fulfilled' ? result.value : []).map(mapYoBookToBook));
+  const collection = booksToGradeCollection(books);
+  if (!hasCurriculumBooks(collection)) throw new Error('The YoBook curriculum source is temporarily unavailable.');
+  if (results.every(result => result.status === 'fulfilled')) setInCache(key, collection);
+  return { ...collection, availability: 'fallback' };
+};
+
 const fetchYoBookEndpointCollection = async (endpoint: 'textbooks' | 'teacher-guides', signal?: AbortSignal): Promise<YoBookGradeCollection> => {
   const cacheKey = `yobook-${endpoint}-collection-v4`;
-  const cached = getFromCache<YoBookGradeCollection>(cacheKey);
-  if (cached) return cached;
+  // Retain expired nonempty data for repeated outages rather than deleting it on
+  // the first failed refresh. Fallback data never shares the provider cache key.
+  const snapshot = readCurriculumCache(cacheKey);
+  const stale = snapshot?.data ?? null;
+  if (snapshot && Date.now() - snapshot.timestamp < CACHE_TTL) return snapshot.data;
+
+  const recover = async (): Promise<YoBookGradeCollection> => {
+    signal?.throwIfAborted();
+    if (stale) return { ...stale, availability: 'stale' };
+    return fetchCurriculumSourceFallback(endpoint, signal);
+  };
+
   if (isProviderInCooldown('yobook')) {
     warnProviderCooldown('yobook');
-    return { rows: {}, ungraded: [] };
+    return recover();
   }
 
   try {
-    const firstPage = await fetchYoBookEndpointPage(endpoint, 1, signal);
+    const loadPage = (page: number) => withProviderDeadline(
+      requestSignal => fetchYoBookEndpointPage(endpoint, page, requestSignal), signal, 8_000
+    );
+    const firstPage = await loadPage(1);
     const remainingPages = Array.from({ length: Math.max(0, firstPage.pages - 1) }, (_, index) => index + 2);
-    const remaining = await Promise.all(remainingPages.map((page) => fetchYoBookEndpointPage(endpoint, page, signal)));
-    const books = [firstPage, ...remaining]
-      .flatMap((page) => page.items)
-      .map(mapYoBookToBook)
-      .filter((book, index, list) => list.findIndex((entry) => entry.id === book.id) === index);
-    const collection = booksToGradeCollection(books);
-    setInCache(cacheKey, collection);
+    const remaining = await Promise.allSettled(remainingPages.map(loadPage));
+    signal?.throwIfAborted();
+    const pages = [firstPage, ...remaining.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])];
+    const collection = booksToGradeCollection(dedupeBooks(pages.flatMap(page => page.items).map(mapYoBookToBook)));
+    if (remaining.some(result => result.status === 'rejected')) {
+      if (!hasCurriculumBooks(collection)) return recover();
+      // Keep successful pages without caching an incomplete provider response.
+      const combined = stale ? mergeCurriculumCollections(collection, stale) : collection;
+      return { ...combined, availability: 'partial' };
+    }
     markProviderSuccess('yobook');
+    if (hasCurriculumBooks(collection)) setInCache(cacheKey, collection);
     return collection;
   } catch (error) {
+    signal?.throwIfAborted();
     if (!isAbortError(error)) {
       markProviderFailure('yobook');
       console.error(`Failed to fetch YoBook ${endpoint}:`, error);
     }
-    return { rows: {}, ungraded: [] };
+    return recover();
   }
 };
 

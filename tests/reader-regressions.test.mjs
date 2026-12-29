@@ -4,7 +4,7 @@ import { createServer as createHttpServer, request } from 'node:http';
 import { createServer as createViteServer } from 'vite';
 import { resolve } from 'node:path';
 
-let vite, search, proxy, selection, provider, unicode, zoom, releases, dictionary;
+let vite, search, proxy, selection, provider, unicode, zoom, releases, dictionary, nepaliDict;
 before(async () => {
   vite = await createViteServer({ configFile: false, resolve: {alias: {'@': resolve('src')}}, optimizeDeps: { noDiscovery: true, include: [] }, server: { middlewareMode: true, ws: false }, appType: 'custom' });
   search = await vite.ssrLoadModule('/src/lib/reader-search.ts');
@@ -15,6 +15,7 @@ before(async () => {
   zoom = await vite.ssrLoadModule('/src/lib/pdf-zoom.ts');
   releases = await vite.ssrLoadModule('/src/lib/github-releases.ts');
   dictionary = await vite.ssrLoadModule('/src/services/dictionaryLookupService.ts');
+  nepaliDict = await vite.ssrLoadModule('/src/services/nepaliDictionaryService.ts');
 });
 after(async () => { await vite?.close(); });
 
@@ -165,6 +166,32 @@ test('font-specific digits, conjuncts, reph and quotes convert without corruptin
   assert.equal(unicode.getLegacyNepaliEncoding('KrutiDev10'), null);
   assert.equal(dictionary.normalizeDictionaryQuery('“आमा”'), 'आमा');
   assert.equal(dictionary.normalizeDictionaryQuery('‘कवितामा’'), 'कवितामा');
+});
+
+test('dictionary strips source sense numbers once, in every format Yo Shabdakosh uses', () => {
+  const strip = dictionary.stripLeadingDefinitionNumber;
+  // The reported case: UI numbering plus source numbering must not stack twice.
+  assert.equal(strip('१. कसैलाई दुई हात जोरेर सम्मान देखाउने काम।', 1), 'कसैलाई दुई हात जोरेर सम्मान देखाउने काम।');
+  assert.equal(strip('२. निहुरेर वा शिर झुकाएर मान्यजनलाई अभिवादन गर्ने काम।', 2), 'निहुरेर वा शिर झुकाएर मान्यजनलाई अभिवादन गर्ने काम।');
+  // Nested numbering strips both levels, then a bare number at the expected position.
+  assert.equal(strip('२. १. कूपयन्त्र।', 1), 'कूपयन्त्र।');
+  assert.equal(strip('१ अरघट्ठी; इनारबाट पानी झिक्ने यन्त्र।', 1), 'अरघट्ठी; इनारबाट पानी झिक्ने यन्त्र।');
+  // Numbers that belong to the definition itself survive.
+  assert.equal(strip('१८० डिग्रीको देशान्तर रेखा।', 1), '१८० डिग्रीको देशान्तर रेखा।');
+  assert.equal(strip('६ वटा बिस; एक सय बिस।', 1), '६ वटा बिस; एक सय बिस।');
+  assert.equal(strip('२. ७ मिटर अग्लो विशाल प्रस्तर स्तम्भ।', 2), '७ मिटर अग्लो विशाल प्रस्तर स्तम्भ।');
+  // The nepali service exports the same single implementation.
+  assert.equal(nepaliDict.stripLeadingSenseNumber('१. ढोग्ने काम।', 1), 'ढोग्ने काम।');
+});
+
+test('packed Nepali senses split into separate numbered senses', () => {
+  const packed = '१ जिम्मेवारी; अभिभारा; शिरोपर; जिम्मा। २ प्रतिज्ञा; कबुल। ३ वाचा।';
+  const pieces = nepaliDict.expandPackedNepaliSense(packed)
+    .map((piece, index) => nepaliDict.stripLeadingSenseNumber(piece, index + 1));
+  assert.deepEqual(pieces, ['जिम्मेवारी; अभिभारा; शिरोपर; जिम्मा।', 'प्रतिज्ञा; कबुल।', 'वाचा।']);
+  // Ordinary senses with numbers in prose stay whole.
+  assert.deepEqual(nepaliDict.expandPackedNepaliSense('२०५२/०५३ तिर तत्कालीन नेपाल सरकारले काम गर्यो।'), ['२०५२/०५३ तिर तत्कालीन नेपाल सरकारले काम गर्यो।']);
+  assert.deepEqual(nepaliDict.expandPackedNepaliSense('१. कसैलाई दुई हात जोरेर सम्मान देखाउने काम।'), ['१. कसैलाई दुई हात जोरेर सम्मान देखाउने काम।']);
 });
 
 test('adjacent glyph fragments decode together and anonymous font evidence carries across pages', () => {

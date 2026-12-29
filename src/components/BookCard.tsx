@@ -19,6 +19,7 @@ interface BookCardProps {
   variant?: 'compact' | 'full';
   searchQuery?: string;
   showProgress?: boolean;
+  researchResult?: boolean;
 }
 
 const researchCoverThemes = [
@@ -78,6 +79,7 @@ const BookCard = React.memo<BookCardProps>(({
   variant = 'full',
   searchQuery,
   showProgress,
+  researchResult = false,
 }) => {
   const navigate = useNavigate();
   const { state } = useLocalUserState();
@@ -143,6 +145,7 @@ const BookCard = React.memo<BookCardProps>(({
   return (
     <div
       onClick={() => {
+        if (researchResult) { onClick(book); return; }
         const isHoverDevice = window.matchMedia('(hover: hover)').matches;
         if (isHoverDevice) { onClick(book); return; }
         if (showOverlay) { onClick(book); } else { setShowOverlay(true); }
@@ -265,7 +268,7 @@ const BookCard = React.memo<BookCardProps>(({
           )}
 
           {/* Cinematic Overlay & Action HUD Stack */}
-          <div className={`absolute inset-0 bg-bit-panel/90 backdrop-blur-[6px] transition-all duration-500 flex flex-col items-center justify-center p-6 gap-3 z-20 ${showOverlay ? 'opacity-100' : 'opacity-0 md:group-hover:opacity-100'}`}>
+          {!researchResult && <div className={`absolute inset-0 bg-bit-panel/90 backdrop-blur-[6px] transition-all duration-500 flex flex-col items-center justify-center p-6 gap-3 z-20 ${showOverlay ? 'opacity-100' : 'opacity-0 md:group-hover:opacity-100'}`}>
             {onRead && accessMode === 'read' && (
               <button
                 onClick={(e) => { e.stopPropagation(); onRead(book); }}
@@ -291,7 +294,7 @@ const BookCard = React.memo<BookCardProps>(({
               <BarChart size={15} className="rotate-90" />
               <span className="text-[10px] font-mono font-bold tracking-[0.12em] uppercase text-bit-muted">View Details</span>
             </button>
-          </div>
+          </div>}
 
           {hasProgress && (
             <div className="absolute bottom-2 right-2 z-30 flex items-center justify-center">
@@ -318,8 +321,8 @@ const BookCard = React.memo<BookCardProps>(({
         <div className={`${variant === 'compact' ? 'min-h-[5.75rem] p-3.5' : 'p-5'} flex flex-col flex-1`}>
           <div className="flex flex-col h-full">
             <div className={variant === 'full' ? 'mb-4' : ''}>
-              <h3 className={`font-display font-bold text-bit-text leading-tight group-hover:text-bit-accent transition-colors mb-1 ${variant === 'full' ? 'text-base min-h-[2.5rem] line-clamp-2' : 'text-sm line-clamp-1'}`} title={book.title}>
-                <HighlightedText text={book.title} query={searchQuery} />
+              <h3 className={`font-display font-bold text-bit-text leading-tight group-hover:text-bit-accent transition-colors mb-1 ${researchResult ? 'min-w-0 text-sm' : variant === 'full' ? 'text-base min-h-[2.5rem] line-clamp-2' : 'text-sm line-clamp-1'}`} title={book.title}>
+                {researchResult ? <button type="button" onClick={event => { event.stopPropagation(); onClick(book); }} className="block w-full min-w-0 truncate text-left hover:text-bit-accent focus-visible:text-bit-accent" aria-label={book.title} title={book.title}><HighlightedText text={book.title} query={searchQuery} /></button> : <HighlightedText text={book.title} query={searchQuery} />}
               </h3>
               <button 
                 onClick={(e) => { e.stopPropagation(); onAuthorClick?.(primaryAuthor); }}
@@ -347,6 +350,13 @@ const BookCard = React.memo<BookCardProps>(({
               )}
             </div>
 
+            {researchResult && (
+              <div className="mt-auto pt-3">
+                <button type="button" onClick={event => { event.stopPropagation(); if (accessMode === 'read' && onRead) onRead(book); else onClick(book); }} className="w-full min-h-10 rounded-md border border-bit-accent/35 px-2 py-2 text-center text-xs font-semibold leading-tight text-bit-accent hover:bg-bit-accent/10 focus-visible:outline focus-visible:outline-bit-accent">
+                  {accessMode === 'read' && onRead ? 'Read in BitLibrary' : 'View details'}
+                </button>
+              </div>
+            )}
             {variant === 'full' && (
               <div className="mt-auto">
                 <div className="flex items-center justify-between text-[9px] text-bit-muted/50 font-mono pt-2 border-t border-bit-border group-hover:border-bit-accent/20 transition-colors">

@@ -50,6 +50,8 @@ const CurriculumPage: React.FC<CurriculumPageProps> = ({ onBookClick, onAudioboo
   const [audioRows, setAudioRows] = useState<AudioGradeRows>(() => emptyAudioRows());
   const [curriculumAudiobooks, setCurriculumAudiobooks] = useState<Audiobook[]>([]);
   const [loading, setLoading] = useState(true);
+  const [textbookAvailability, setTextbookAvailability] = useState<'fallback' | 'partial' | 'stale' | 'error' | null>(null);
+  const [guideAvailability, setGuideAvailability] = useState<'fallback' | 'partial' | 'stale' | 'error' | null>(null);
   const [guidesStatus, setGuidesStatus] = useState<LazyLoadStatus>('idle');
   const [audioStatus, setAudioStatus] = useState<LazyLoadStatus>('idle');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -64,11 +66,13 @@ const CurriculumPage: React.FC<CurriculumPageProps> = ({ onBookClick, onAudioboo
         const textbookCollection = await fetchYoBookTextbookCollection(controller.signal);
 
         if (!isMounted) return;
+        setTextbookAvailability(textbookCollection.availability ?? null);
         setGradeRows({ ...emptyRows(), ...textbookCollection.rows });
         setUngradedBooks(textbookCollection.ungraded);
       } catch (error) {
         if (!controller.signal.aborted) {
           console.error('[Curriculum Textbooks] Error:', error);
+          setTextbookAvailability('error');
           setGradeRows(emptyRows());
           setUngradedBooks([]);
         }
@@ -91,12 +95,14 @@ const CurriculumPage: React.FC<CurriculumPageProps> = ({ onBookClick, onAudioboo
     setGuidesStatus('loading');
     try {
       const teacherGuides = await fetchYoBookGuideCollection(signal);
+      setGuideAvailability(teacherGuides.availability ?? null);
       setGuideRows({ ...emptyRows(), ...teacherGuides.rows });
       setUngradedGuides(teacherGuides.ungraded);
       setGuidesStatus('loaded');
     } catch (error) {
       if (!signal?.aborted) {
         console.error('[Curriculum Guides] Error:', error);
+        setGuideAvailability('error');
         setGuideRows(emptyRows());
         setUngradedGuides([]);
         setGuidesStatus('error');
@@ -443,6 +449,17 @@ const CurriculumPage: React.FC<CurriculumPageProps> = ({ onBookClick, onAudioboo
 
 
       <section>
+        {!loading && (textbookAvailability || ((resourceMode === 'all' || resourceMode === 'teacher-guides') && guideAvailability)) && (
+          <div role="status" className="mb-4 rounded-lg border border-bit-border bg-bit-panel/40 px-4 py-3 text-sm text-bit-muted">
+            {textbookAvailability === 'error' || guideAvailability === 'error'
+              ? 'Some curriculum resources are temporarily unavailable because the YoBook source cannot be reached.'
+              : textbookAvailability === 'fallback' || guideAvailability === 'fallback'
+                ? 'YoBook is temporarily unavailable. Showing a limited source catalog; some curriculum resources may be missing.'
+                : textbookAvailability === 'stale' || guideAvailability === 'stale'
+                  ? 'YoBook is temporarily unavailable. Showing the last saved curriculum catalog.'
+                  : 'Some curriculum pages could not be loaded. Showing available resources.'}
+          </div>
+        )}
         {loading ? (
           selectedGrade === 'all' ? (
             <div className="space-y-10">
@@ -625,7 +642,7 @@ const CurriculumPage: React.FC<CurriculumPageProps> = ({ onBookClick, onAudioboo
         ) : (
           <div className="rounded-lg border border-dashed border-bit-border bg-bit-panel/20 px-6 py-20 text-center">
             <BookOpen size={38} className="mx-auto mb-5 text-bit-border" />
-            <p className="font-mono text-xs uppercase tracking-[0.28em] text-bit-muted">No curriculum resources match these filters.</p>
+            <p className="font-mono text-xs uppercase tracking-[0.28em] text-bit-muted">{textbookAvailability === 'error' ? 'Curriculum textbooks are temporarily unavailable.' : 'No curriculum resources match these filters.'}</p>
             {hasActiveFilters && (
               <button
                 type="button"

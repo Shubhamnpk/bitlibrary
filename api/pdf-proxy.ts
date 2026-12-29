@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { readerHtmlDocument, readerMessageHtml, readerTextHtml } from './lib/reader-renderer.js';
@@ -92,6 +92,31 @@ const getContentDisposition = (filename: string) => {
   const safeFilename = getSafeDownloadFilename(filename);
   const asciiFilename = getAsciiDownloadFilename(safeFilename);
   return `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(safeFilename)}`;
+};
+
+// Upstreams sometimes accept the connection and then never send another
+// byte. abortOnIdle turns that silence into a stream error so the client
+// gets a real failure it can retry, instead of a spinner that never ends.
+const UPSTREAM_IDLE_TIMEOUT_MS = 20000;
+
+const createIdleGuard = () => {
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const idleGuard = new Transform({
+    transform(chunk, _encoding, callback) {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        idleGuard.destroy(new Error('Upstream stalled while streaming.'));
+      }, UPSTREAM_IDLE_TIMEOUT_MS);
+      callback(null, chunk);
+    },
+  });
+  idleTimer = setTimeout(() => {
+    idleGuard.destroy(new Error('Upstream never sent the file.'));
+  }, UPSTREAM_IDLE_TIMEOUT_MS);
+  const stopIdleGuard = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+  };
+  return { idleGuard, stopIdleGuard };
 };
 
 export default async function handler(request: IncomingMessage, response: ServerResponse) {
@@ -203,7 +228,12 @@ export default async function handler(request: IncomingMessage, response: Server
 
     // Await the stream so read errors and client disconnects don't leave
     // unhandled promises or a hanging HTTP response.
-    await pipeline(Readable.fromWeb(upstream.body as unknown as ReadableStream), response);
+    const { idleGuard, stopIdleGuard } = createIdleGuard();
+    try {
+      await pipeline(Readable.fromWeb(upstream.body as unknown as ReadableStream), idleGuard, response);
+    } finally {
+      stopIdleGuard();
+    }
   } catch {
     if (response.destroyed) return;
     if (response.headersSent) {

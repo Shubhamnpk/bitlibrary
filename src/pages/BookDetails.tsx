@@ -13,6 +13,8 @@ import { getStudyId } from '@/lib/pdf-reader-storage';
 import Seo from '@/components/Seo';
 import { createBreadcrumbSchema, createFaqSchema, toAbsoluteUrl, truncate } from '@/lib/seo';
 import DownloadSplitButton from '@/components/DownloadSplitButton';
+import ResearchCitationActions from '@/components/ResearchCitationActions';
+import { isResearchBook } from '@/lib/research-results';
 import { getBookDownloadOptions } from '@/lib/downloads';
 import { getAccessMode } from '@/lib/access';
 import { formatCompactAuthors, getBookAuthors } from '@/lib/authors';
@@ -712,6 +714,7 @@ const BookDetails: React.FC<BookDetailsProps> = ({ book, allBooks, onClose, onRe
                     </div>
                   )}
                 </div>
+                {isResearchBook(book) && <ResearchCitationActions key={book.id} book={book} />}
                 {isDownloadOnly && (
                   <div className="mb-6 flex max-w-3xl items-start gap-3 rounded-lg border border-bit-accent/20 bg-bit-accent/10 px-4 py-3 text-sm leading-6 text-bit-muted">
                     <Download size={18} className="mt-0.5 shrink-0 text-bit-accent" />

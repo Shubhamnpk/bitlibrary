@@ -55,14 +55,91 @@ const wordIndexCache = new Map<string, Promise<YoShabdakoshWordIndexItem[]>>();
 const chunkCache = new Map<string, Promise<NepaliDictionaryEntry[]>>();
 let lettersMetaCache: Promise<{ counts: Record<string, number>; prefixCounts: Record<string, number> }> | null = null;
 
-const LEADING_LIST_NUMBER_PATTERN = /^\s*(?:[\(\[]?\s*[०-९0-9]+\s*[\)\].।,:;\-–—]+)\s*/u;
+const LEADING_LIST_NUMBER_PATTERN = /^\s*(?:[\(\[]?\s*)?[०-९0-9]+\s*(?:[\)\].।,:;\-–—]+)\s*/u;
+const LEADING_BARE_NUMBER_PATTERN = /^([०-९0-9]+)\s+/u;
+const PACKED_LEADING_NUMBER_PATTERN = /^([०-९0-9]{1,3})(?:[.।]\s*|\s+)/u;
+const PACKED_INLINE_NUMBER_PATTERN = /\s+([०-९0-9]{1,2})(?:[.।]\s+|\s+)/gu;
 
-const stripLeadingSenseNumber = (sense: string) => (
-  sense
-    .replace(LEADING_LIST_NUMBER_PATTERN, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+const parseNepaliNumber = (digits: string) => (
+  Array.from(digits).reduce((value, character) => {
+    const code = character.codePointAt(0) ?? 0;
+    const digit = code >= 0x966 && code <= 0x96f ? code - 0x966 : Number(character);
+    return Number.isFinite(digit) ? value * 10 + digit : value;
+  }, 0)
 );
+
+/**
+ * Removes the sense numbering that Yo Shabdakosh embeds in the source text
+ * (for example "१. ...", "२. १. ..." or a bare "१ ..." at the expected
+ * position), because the UI already renders its own list numbers.
+ * Numbers that are part of the definition itself, such as "१८० डिग्री"
+ * or "६ वटा बिस", are kept: a bare number is only removed when it matches
+ * the expected sense number passed by the caller.
+ */
+export const stripLeadingSenseNumber = (sense: string, expectedNumber?: number) => {
+  let result = sense.replace(/\s+/g, ' ').trim();
+  let changed = true;
+  let guard = 0;
+
+  while (changed && guard < 4) {
+    changed = false;
+    guard += 1;
+
+    const punctuated = result.replace(LEADING_LIST_NUMBER_PATTERN, '');
+    if (punctuated !== result) {
+      result = punctuated;
+      changed = true;
+    }
+
+    if (expectedNumber !== undefined) {
+      const bare = result.match(LEADING_BARE_NUMBER_PATTERN);
+      if (bare && parseNepaliNumber(bare[1]) === expectedNumber) {
+        result = result.slice(bare[0].length);
+        changed = true;
+      }
+    }
+  }
+
+  return result.replace(/\s+/g, ' ').trim();
+};
+
+/**
+ * A few source entries pack several numbered senses into a single string,
+ * such as "१ जिम्मेवारी। २ प्रतिज्ञा।". Splits those back into separate
+ * senses, but only when the inline numbers form the exact sequence that
+ * follows the leading number, so real numbers in prose are untouched.
+ */
+export const expandPackedNepaliSense = (sense: string): string[] => {
+  const text = sense.replace(/\s+/g, ' ').trim();
+  const lead = text.match(PACKED_LEADING_NUMBER_PATTERN);
+  if (!lead) return [text];
+
+  const startValue = parseNepaliNumber(lead[1]);
+  if (startValue < 1 || startValue > 3) return [text];
+
+  const rest = text.slice(lead[0].length);
+  const marks: { index: number; end: number }[] = [];
+  let expected = startValue + 1;
+  let match: RegExpExecArray | null;
+  PACKED_INLINE_NUMBER_PATTERN.lastIndex = 0;
+  while ((match = PACKED_INLINE_NUMBER_PATTERN.exec(rest)) !== null) {
+    if (parseNepaliNumber(match[1]) === expected) {
+      marks.push({ index: match.index, end: match.index + match[0].length });
+      expected += 1;
+    }
+  }
+
+  if (marks.length === 0) return [text];
+
+  const pieces: string[] = [];
+  let previousEnd = 0;
+  for (const mark of marks) {
+    pieces.push(rest.slice(previousEnd, mark.index));
+    previousEnd = mark.end;
+  }
+  pieces.push(rest.slice(previousEnd));
+  return pieces;
+};
 
 const normalizeNepaliWord = (word: string) => word.trim().replace(/\s+/g, ' ');
 
@@ -171,7 +248,10 @@ export const fetchNepaliDictionaryEntries = async (word: string, signal?: AbortS
           grammar: definition.grammar?.trim() || undefined,
           etymology: definition.etymology?.trim() || undefined,
           senses: (definition.senses || [])
-            .map(stripLeadingSenseNumber)
+            .flatMap((sense, senseIndex) => (
+              expandPackedNepaliSense(sense)
+                .map((piece, pieceIndex) => stripLeadingSenseNumber(piece, senseIndex + pieceIndex + 1))
+            ))
             .filter(Boolean),
         }))
         .filter((definition) => definition.senses.length > 0),

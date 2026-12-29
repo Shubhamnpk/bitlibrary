@@ -45,6 +45,9 @@ const PDF_STABLE_RENDER_SCALE = 2.6;
 const MAX_PDF_CANVAS_PIXELS = 3_000_000;
 const MAX_PDF_LOAD_ATTEMPTS = 3;
 const PDF_LOAD_RETRY_DELAY_MS = 400;
+// A stalled upstream never rejects the loading task, so without this the
+// loading screen can spin forever. Zero bytes for this long counts as stuck.
+const PDF_LOAD_STALL_TIMEOUT_MS = 20000;
 const isTurnTouchDevice = () => Boolean(($ as unknown as { isTouch?: boolean }).isTouch);
 
 export interface PdfSearchResultEntry {
@@ -851,6 +854,9 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
   const handleTextPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!textSelectionEnabled) return;
     if (!event.isPrimary) return;
+    // The right button is reserved for panning the zoomed page, so left-only
+    // here keeps selection anchored to the button the browser extends natively.
+    if (event.button !== 0) return;
     selectionStartRef.current = { x: event.clientX, y: event.clientY };
     if (event.pointerType !== 'touch') {
       clearTextLayerSelection();
@@ -913,6 +919,8 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
 
   const handleTextPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!textSelectionEnabled) return;
+    if (event.button !== 0) return;
+
     const start = selectionStartRef.current;
     selectionStartRef.current = null;
 
@@ -1442,7 +1450,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
   ));
   const [loading, setLoading] = useState(true);
   const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: 0 });
-  const [showDetailedProgress, setShowDetailedProgress] = useState(false);
+  const [loadStalled, setLoadStalled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pdfLoadAttempt, setPdfLoadAttempt] = useState(0);
   const [pdfSearchMatches, setPdfSearchMatches] = useState<PdfSearchResultEntry[]>([]);
@@ -2252,8 +2260,10 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
 
   useEffect(() => {
     let cancelled = false;
+    let settled = false;
     let activeTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
     let retryTimer: number | undefined;
+    let lastProgressAt = Date.now();
     const savedState = readPdfStudyState(pdfUrl);
     const pageToRestore = savedState.lastPage || 1;
     setDocument(null);
@@ -2261,8 +2271,8 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
     setError(null);
     setExportError(null);
     setTurnFallbackMode(false);
-    setShowDetailedProgress(false);
     setLoadProgress({ loaded: 0, total: 0 });
+    setLoadStalled(false);
     setPdfSearchMatches([]);
     setPdfSearchLoading(false);
     loadedTableOfContentsRequestRef.current = null;
@@ -2278,6 +2288,8 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
 
     const attemptLoad = async (attempt: number) => {
       if (cancelled) return;
+      lastProgressAt = Date.now();
+      setLoadStalled(false);
       let task: ReturnType<typeof pdfjsLib.getDocument> | null = null;
       try {
         task = pdfjsLib.getDocument({
@@ -2293,6 +2305,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
         });
         activeTask = task;
         task.onProgress = ({ loaded, total }: { loaded: number; total: number }) => {
+          lastProgressAt = Date.now();
           if (!cancelled) setLoadProgress({ loaded, total });
         };
 
@@ -2302,6 +2315,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
         currentPageRef.current = restoredPage;
         setCurrentPage(restoredPage);
         setDocument(loadedDocument);
+        settled = true;
         setLoading(false);
         // Keep the successful loading task until cleanup: it owns the
         // document, network streams and worker.
@@ -2316,6 +2330,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
         } else {
           console.error(`[PDF Turn.js] Load failed after ${MAX_PDF_LOAD_ATTEMPTS} attempts:`, loadError);
           setError('This PDF could not be prepared for flip-book reading.');
+          settled = true;
           setLoading(false);
         }
       }
@@ -2323,18 +2338,24 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
 
     void attemptLoad(1);
 
+    // Stall watchdog: destroying the task rejects its promise, which feeds
+    // the normal retry path above instead of leaving a spinner forever.
+    const stallWatch = window.setInterval(() => {
+      if (cancelled || settled || !activeTask) return;
+      if (Date.now() - lastProgressAt < PDF_LOAD_STALL_TIMEOUT_MS) return;
+      const stalledTask = activeTask;
+      activeTask = null;
+      setLoadStalled(true);
+      void stalledTask.destroy().catch(() => {});
+    }, 2000);
+
     return () => {
       cancelled = true;
+      window.clearInterval(stallWatch);
       window.clearTimeout(retryTimer);
       if (activeTask) void activeTask.destroy().catch(() => {});
     };
   }, [pdfUrl, pdfLoadAttempt, preferFullDocumentLoad, proxiedPdfUrl]);
-
-  useEffect(() => {
-    if (!loading) return;
-    const timer = window.setTimeout(() => setShowDetailedProgress(true), 3000);
-    return () => window.clearTimeout(timer);
-  }, [loading]);
 
   const activePdfSearchMatch = pdfSearchMatches[searchRequest?.activeIndex ?? 0] ?? null;
 
@@ -3135,12 +3156,17 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
 
       const target = event.target as HTMLElement | null;
       const isMiddleButton = event.button === 1;
+      const isRightButton = event.button === 2;
       const isLeftButton = event.button === 0;
       const isInteractiveControl = Boolean(target?.closest('button, a, input, textarea, select, [data-pdf-selection-popover], [data-pdf-speech-pill]'));
       if (isInteractiveControl && !isMiddleButton) return false;
 
       const isTextLayerTarget = Boolean(target?.closest('.bit-pdf-text-layer'));
       const isAnnotationTarget = Boolean(target?.closest('[data-pdf-annotation]'));
+
+      // Right-drag always grabs and moves the zoomed page, so the left
+      // button is free for text selection and the active annotation tool.
+      if (isRightButton) return true;
 
       return isMiddleButton || (isLeftButton && (
         spacePanHeld
@@ -3214,6 +3240,15 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
   }, [annotationTool, loading, document, spacePanHeld]);
 
   if (loading) {
+    const formatLoadBytes = (bytes: number) => (
+      bytes < 1024 ? `${bytes} B`
+        : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB`
+          : `${(bytes / 1048576).toFixed(1)} MB`
+    );
+    const loadedPercent = loadProgress.total > 0
+      ? Math.min(100, Math.round((loadProgress.loaded / loadProgress.total) * 100))
+      : 0;
+
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-6 bg-bit-bg text-center px-8">
         <Loader2 className="animate-spin text-bit-accent" size={40} />
@@ -3221,22 +3256,38 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
           <p className="text-[10px] font-mono font-bold uppercase tracking-[0.28em] text-bit-accent">
             Loading PDF
           </p>
-          {showDetailedProgress && loadProgress.total > 0 ? (
+          {loadProgress.loaded > 0 && loadProgress.total > 0 ? (
             <div className="space-y-2 animate-fade-in">
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-bit-panel/30">
                 <div
                   className="h-full rounded-full bg-bit-accent transition-all duration-300 ease-out"
-                  style={{ width: `${Math.min(100, Math.round((loadProgress.loaded / loadProgress.total) * 100))}%` }}
+                  style={{ width: `${loadedPercent}%` }}
                 />
               </div>
               <div className="flex items-center justify-between text-[10px] font-mono text-bit-muted/80">
-                <span>{loadProgress.loaded < 1024 ? `${loadProgress.loaded} B` : loadProgress.loaded < 1048576 ? `${(loadProgress.loaded / 1024).toFixed(1)} KB` : `${(loadProgress.loaded / 1048576).toFixed(1)} MB`}</span>
-                <span className="text-bit-accent/80">{Math.min(100, Math.round((loadProgress.loaded / loadProgress.total) * 100))}%</span>
-                <span>{loadProgress.total < 1024 ? `${loadProgress.total} B` : loadProgress.total < 1048576 ? `${(loadProgress.total / 1024).toFixed(1)} KB` : `${(loadProgress.total / 1048576).toFixed(1)} MB`}</span>
+                <span>{formatLoadBytes(loadProgress.loaded)}</span>
+                <span className="text-bit-accent/80">{loadedPercent}%</span>
+                <span>{formatLoadBytes(loadProgress.total)}</span>
               </div>
+            </div>
+          ) : loadProgress.loaded > 0 ? (
+            // Progressive load: pdf.js streams the document structure first
+            // and fetches pages on demand, so there is no full-file total yet.
+            <div className="space-y-2 animate-fade-in">
+              <p className="text-sm text-bit-muted">
+                Downloaded {formatLoadBytes(loadProgress.loaded)}…
+              </p>
+              <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-bit-muted/70">
+                Streaming pages as you read
+              </p>
             </div>
           ) : (
             <p className="text-sm text-bit-muted">Loading PDF pages…</p>
+          )}
+          {loadStalled && (
+            <p className="animate-pulse text-[10px] font-mono uppercase tracking-[0.18em] text-amber-300/90">
+              Connection stalled · retrying…
+            </p>
           )}
         </div>
       </div>
@@ -3281,6 +3332,12 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
       <div
         ref={shellRef}
         data-pdf-reader-shell
+        title={!isZoomed ? undefined : 'Right-drag to move the page · left-drag to select text · scroll wheel to zoom'}
+        onContextMenu={(event) => {
+          // While zoomed, the right button is the page-grab button, so the
+          // browser menu would only get in the way of panning.
+          if (isZoomed) event.preventDefault();
+        }}
         className={`relative flex min-h-0 flex-1 scroll-auto overscroll-contain ${pdfTextSelectionEnabled && !spacePanHeld ? '' : 'touch-none'} ${isZoomed ? 'items-start justify-start overflow-auto' : 'items-center justify-center overflow-hidden'} ${isPanning ? 'cursor-grabbing select-none' : isZoomed && (spacePanHeld || annotationTool === 'pan' || annotationTool === 'select') ? 'cursor-grab' : ''} px-4 py-6 md:px-10 md:py-8`}
       >
         <button

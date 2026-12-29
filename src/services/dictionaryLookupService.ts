@@ -1,5 +1,5 @@
 import { fetchEnglishDictionaryEntries } from '@/services/englishDictionaryService';
-import { fetchNepaliDictionaryEntries } from '@/services/nepaliDictionaryService';
+import { fetchNepaliDictionaryEntries, stripLeadingSenseNumber } from '@/services/nepaliDictionaryService';
 import { looksLikeLegacyNepaliText, normalizeNepaliTextToUnicode } from '@/lib/nepali-unicode';
 
 export type DictionaryLanguage = 'english' | 'nepali';
@@ -29,14 +29,9 @@ export interface DictionaryEntry {
 const DEVANAGARI_PATTERN = /[\u0900-\u097F]/u;
 const ENGLISH_WORD_PATTERN = /^[A-Za-z][A-Za-z'-]*$/;
 
-const LEADING_DEFINITION_NUMBER_PATTERN = /^\s*(?:[\(\[]?\s*[०-९0-9]+\s*[\)\].।,:;\-–—]+)\s*/u;
-
-export const stripLeadingDefinitionNumber = (text: string): string => (
-  text
-    .replace(LEADING_DEFINITION_NUMBER_PATTERN, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-);
+// Single implementation lives in nepaliDictionaryService so the dictionary
+// page, search popover and reader lookup all strip source numbering the same way.
+export const stripLeadingDefinitionNumber = stripLeadingSenseNumber;
 
 /**
  * Strips surrounding punctuation (including Devanagari danda `।` / `॥` and smart quotes)
@@ -78,8 +73,8 @@ export const fetchDictionaryEntries = async (query: string, signal?: AbortSignal
           partOfSpeech: definition.grammar || 'अर्थ',
           etymology: definition.etymology,
           definitions: definition.senses
-            .map((sense) => ({
-              definition: stripLeadingDefinitionNumber(sense),
+            .map((sense, senseIndex) => ({
+              definition: stripLeadingDefinitionNumber(sense, senseIndex + 1),
               synonyms: [],
               antonyms: [],
             }))

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Audiobook, Book, LocalUserState, ThemeMode } from '@/types/index';
+import type { Audiobook, Book, LocalUserState, ResourceFormat, ResourceLink, ThemeMode } from '@/types/index';
 import { readStorageItem, removeStorageItem, writeStorageItem } from '@/lib/encrypted-storage';
 import { notifyStorageReportChanged } from '@/lib/storage-manager';
 import { dedupeBooks } from '@/lib/url-utils';
@@ -17,6 +17,9 @@ const MAX_SAVED_BOOKS = 80;
 const MAX_SAVED_AUDIOBOOKS = 40;
 const MAX_COMPACT_TEXT = 420;
 const MAX_COMPACT_LIST = 10;
+const MAX_COMPACT_RESOURCE_LINKS = 16;
+const VALID_RESOURCE_FORMATS: ResourceFormat[] = ['pdf', 'text', 'xml', 'epub', 'html', 'package', 'audio', 'video', 'source', 'unknown'];
+const VALID_RESOURCE_RELATIONS: ResourceLink['relation'][] = ['reader', 'download', 'landing', 'doi', 'metadata', 'source'];
 
 const defaultUserState: LocalUserState = {
   profile: {
@@ -65,6 +68,34 @@ const compactAuthors = (authors: Book['authors'] | Audiobook['authors'] = []) =>
     }));
 };
 
+// Saved research must retain the original DOI, access flags and alternate
+// files, not merely the first reader/download URL. Bound and validate links
+// before persisting them in the shared local user record.
+const compactResourceLinks = (links: Book['resourceLinks']): Book['resourceLinks'] => {
+  if (!Array.isArray(links)) return undefined;
+  const result: ResourceLink[] = [];
+  const seen = new Set<string>();
+  for (const link of links) {
+    if (result.length >= MAX_COMPACT_RESOURCE_LINKS) break;
+    if (!link || typeof link.url !== 'string' || link.url.length > 4096 || !VALID_RESOURCE_FORMATS.includes(link.format)) continue;
+    try {
+      const url = new URL(link.url);
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || seen.has(url.href)) continue;
+      seen.add(url.href);
+      result.push({
+        url: url.href,
+        format: link.format,
+        provider: compactText(link.provider, 80) || 'Source',
+        label: compactText(link.label, 120) || undefined,
+        relation: VALID_RESOURCE_RELATIONS.includes(link.relation) ? link.relation : undefined,
+        embeddable: typeof link.embeddable === 'boolean' ? link.embeddable : undefined,
+        downloadable: typeof link.downloadable === 'boolean' ? link.downloadable : undefined,
+      });
+    } catch { /* Ignore invalid saved URLs. */ }
+  }
+  return result.length ? result : undefined;
+};
+
 const compactBook = (book: Book): Book => ({
   id: String(book.id),
   title: compactText(book.title, 180) || 'Untitled book',
@@ -83,6 +114,7 @@ const compactBook = (book: Book): Book => ({
   bookshelves: compactStringList(book.bookshelves),
   externalUrl: book.externalUrl,
   downloadUrl: book.downloadUrl,
+  resourceLinks: compactResourceLinks(book.resourceLinks),
   audioUrl: book.audioUrl,
   gutenbergId: book.gutenbergId,
   grade: book.grade,

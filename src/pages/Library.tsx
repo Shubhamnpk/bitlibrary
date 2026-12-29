@@ -49,6 +49,7 @@ interface BookCategoryShelfProps {
    onBookClick: (book: Book) => void;
    onRead: (book: Book) => void;
    onViewAll: (category: string) => void;
+   onShelfLoaded: (category: string, books: Book[]) => void;
 }
 
 interface BrowseCategoryCachePayload {
@@ -234,7 +235,7 @@ const CurriculumShelf: React.FC<{
    );
 };
 
-const BookCategoryShelf: React.FC<BookCategoryShelfProps> = ({ category, onBookClick, onRead, onViewAll }) => {
+const BookCategoryShelf: React.FC<BookCategoryShelfProps> = ({ category, onBookClick, onRead, onViewAll, onShelfLoaded }) => {
    const [shelfBooks, setShelfBooks] = useState<Book[]>([]);
    const [isLoading, setIsLoading] = useState(true);
 
@@ -244,7 +245,10 @@ const BookCategoryShelf: React.FC<BookCategoryShelfProps> = ({ category, onBookC
       setIsLoading(true);
       loadBooksForShelf(category)
          .then((items) => {
-            if (isMounted) setShelfBooks(items);
+            if (isMounted) {
+               setShelfBooks(items);
+               onShelfLoaded(category, items);
+            }
          })
          .catch((error) => {
             console.warn(`Library shelf skipped for ${category}:`, error);
@@ -257,7 +261,7 @@ const BookCategoryShelf: React.FC<BookCategoryShelfProps> = ({ category, onBookC
       return () => {
          isMounted = false;
       };
-   }, [category]);
+   }, [category, onShelfLoaded]);
 
    if (!isLoading && shelfBooks.length === 0) return null;
 
@@ -294,6 +298,8 @@ const Library: React.FC<LibraryProps> = ({ onBookClick, onAudiobookClick, onRead
    const navigate = useNavigate();
    const [books, setBooks] = useState<Book[]>([]);
    const [featuredAudiobooks, setFeaturedAudiobooks] = useState<Audiobook[]>([]);
+   const [featuredAudioLoading, setFeaturedAudioLoading] = useState(true);
+   const [visibleShelfBooks, setVisibleShelfBooks] = useState<Book[]>([]);
    const [loadingMoreShelves, setLoadingMoreShelves] = useState(false);
    const [visibleShelfCount, setVisibleShelfCount] = useState(INITIAL_VISIBLE_CATEGORY_ROWS);
    const [loading, setLoading] = useState(true);
@@ -305,7 +311,9 @@ const Library: React.FC<LibraryProps> = ({ onBookClick, onAudiobookClick, onRead
    const observerRef = useRef<HTMLDivElement>(null);
    const shelfObserverRef = useRef<HTMLDivElement>(null);
    const lastShelfLoadYRef = useRef(0);
-   const allFetchedBooks = useRef<Book[]>([]); // Global Session Cache for Instant Filtering
+   const allFetchedBooks = useRef<Book[]>([]); // Session cache for instant category prefill.
+   const shelfPreviews = useRef(new Map<string, Book[]>());
+   const loadMoreControllerRef = useRef<AbortController | null>(null);
    const selectedCategory = categoryId || 'All';
    const shouldShowShelves = selectedCategory === 'All';
 
@@ -316,97 +324,110 @@ const Library: React.FC<LibraryProps> = ({ onBookClick, onAudiobookClick, onRead
       lastShelfLoadYRef.current = 0;
    }, [selectedCategory, shouldShowShelves]);
 
-   const loadInitialBooks = useCallback(async (isInstant = false) => {
-      const cached = readCachePayload<BrowseCategoryCachePayload>(getBrowseCacheKey(selectedCategory));
-      if (cached?.books?.length) {
-         setBooks(cached.books);
-         setHasMore(cached.hasMore);
-         setPage(1);
-         const uniqueCachedBooks = cached.books.filter((book) => !allFetchedBooks.current.some((entry) => entry.id === book.id));
-         allFetchedBooks.current = [...allFetchedBooks.current, ...uniqueCachedBooks];
+   const rememberShelf = useCallback((category: string, items: Book[]) => {
+      shelfPreviews.current.set(category, items);
+      setVisibleShelfBooks(previous => mergeBooksBySourcePriority(previous, items));
+   }, []);
+
+   useEffect(() => {
+      // The All view renders independent shelves, not the paginated book grid.
+      // Reuse their previews (or an existing cache) when a category is opened.
+      const controller = new AbortController();
+      let active = true;
+      setLoadingMore(false);
+      setHasMore(false);
+      setPage(1);
+      if (shouldShowShelves) {
+         setBooks([]);
+         setVisibleShelfBooks([]);
          setLoading(false);
          return;
       }
 
-      // If NOT instant, we show skeleton
-      if (!isInstant) {
-         setLoading(true);
+      const cached = readCachePayload<BrowseCategoryCachePayload>(getBrowseCacheKey(selectedCategory));
+      if (cached?.books?.length) {
+         setBooks(cached.books);
+         setHasMore(cached.hasMore);
+         allFetchedBooks.current = mergeBooksBySourcePriority(allFetchedBooks.current, cached.books);
+         setLoading(false);
+         return;
       }
-      
-      try {
-         const controller = new AbortController();
+
+      const categoryName = selectedCategory.toLowerCase();
+      const cachedAll = readCachePayload<BrowseCategoryCachePayload>(getBrowseCacheKey('All'))?.books ?? [];
+      const matches = mergeBooksBySourcePriority(allFetchedBooks.current, cachedAll).filter(book =>
+         book.category.toLowerCase().includes(categoryName) ||
+         book.subjects?.some(subject => subject.toLowerCase().includes(categoryName))
+      );
+      const shelfPreview = shelfPreviews.current.get(selectedCategory) ??
+         readCachePayload<ShelfCachePayload>(getShelfCacheKey(selectedCategory))?.books ?? [];
+      const preview = mergeBooksBySourcePriority(shelfPreview, matches);
+      setBooks(preview);
+      setLoading(preview.length === 0);
+
+      const loadCategory = async () => {
          const timeoutId = window.setTimeout(() => controller.abort(), SHELF_PRIMARY_TIMEOUT_MS);
-         const [yoBookResult, gutendexResult] = await Promise.allSettled([
-            fetchBooksFromYoBook(1, selectedCategory, controller.signal),
-            fetchBooksFromGutendex(1, selectedCategory, controller.signal),
-         ]).finally(() => {
+         try {
+            const [yoBookResult, gutendexResult] = await Promise.allSettled([
+               fetchBooksFromYoBook(1, selectedCategory, controller.signal),
+               fetchBooksFromGutendex(1, selectedCategory, controller.signal),
+            ]);
+            if (!active) return;
+            const yoBookBooks = yoBookResult.status === 'fulfilled' ? yoBookResult.value.books : [];
+            const gutendexBooks = gutendexResult.status === 'fulfilled' ? gutendexResult.value.books : [];
+            const apiBooks = mergeBooksBySourcePriority(yoBookBooks, gutendexBooks);
+            const next = yoBookResult.status === 'fulfilled' && yoBookResult.value.next
+               ? yoBookResult.value.next
+               : gutendexResult.status === 'fulfilled' ? gutendexResult.value.next : null;
+            const results = apiBooks.length ? apiBooks : preview.length ? preview : INITIAL_BOOKS;
+            setBooks(results);
+            setHasMore(!!next);
+            // An incomplete shelf preview must not become the full category cache.
+            if (apiBooks.length) {
+               writeCachePayload(getBrowseCacheKey(selectedCategory), { books: apiBooks, hasMore: !!next });
+               allFetchedBooks.current = mergeBooksBySourcePriority(allFetchedBooks.current, apiBooks);
+            }
+         } catch (err) {
+            if (!active) return;
+            console.error('Browse Error:', err);
+            setBooks(preview.length ? preview : INITIAL_BOOKS);
+            setHasMore(false);
+         } finally {
             window.clearTimeout(timeoutId);
-         });
-         const yoBookBooks = yoBookResult.status === 'fulfilled' ? yoBookResult.value.books : [];
-         const gutendexBooks = gutendexResult.status === 'fulfilled' ? gutendexResult.value.books : [];
-         const apiBooks = mergeBooksBySourcePriority(yoBookBooks, gutendexBooks);
-         const next = yoBookResult.status === 'fulfilled' && yoBookResult.value.next
-            ? yoBookResult.value.next
-            : gutendexResult.status === 'fulfilled' ? gutendexResult.value.next : null;
-         
-         const results = dedupeBooks(apiBooks.length > 0 ? apiBooks : INITIAL_BOOKS);
-         setBooks(results);
-         setHasMore(!!next);
-         writeCachePayload(getBrowseCacheKey(selectedCategory), { books: results, hasMore: !!next });
-         
-         // Update session cache
-         const uniqueNewBooks = apiBooks.filter(nb => !allFetchedBooks.current.some(ob => ob.id === nb.id));
-         allFetchedBooks.current = [...allFetchedBooks.current, ...uniqueNewBooks];
-         
-      } catch (err) {
-         console.error("Browse Error:", err);
-         if (!isInstant) {
-            setBooks(INITIAL_BOOKS);
-            writeCachePayload(getBrowseCacheKey(selectedCategory), { books: INITIAL_BOOKS, hasMore: false });
+            if (active) setLoading(false);
          }
-         setHasMore(false);
-      }
-      setLoading(false);
-      setPage(1);
+      };
+      void loadCategory();
+
+      return () => {
+         active = false;
+         controller.abort();
+      };
+   }, [selectedCategory, shouldShowShelves]);
+
+   useEffect(() => () => {
+      loadMoreControllerRef.current?.abort();
+      loadMoreControllerRef.current = null;
    }, [selectedCategory]);
-
-   // Instant Filter Logic: Adaptive Neural Sector Switching
-   useEffect(() => {
-      // 1. Identify local clusters from current session registry
-      const localMatches = allFetchedBooks.current.filter(book => {
-         if (selectedCategory === 'All') return true;
-         const catStr = selectedCategory.toLowerCase();
-         return book.category.toLowerCase().includes(catStr) || 
-                (book.subjects && book.subjects.some(s => s.toLowerCase().includes(catStr)));
-      });
-
-      if (localMatches.length > 0) {
-         // Instant Promotion: Show existing nodes immediately
-         setBooks(localMatches);
-         // Background Sync: Refresh registry silently
-         void loadInitialBooks(true);
-      } else {
-         // Full Re-Synchronization: Show skeletons while syncing new sector
-         setBooks([]);
-         void loadInitialBooks(false);
-      }
-   }, [selectedCategory, loadInitialBooks]);
 
    useEffect(() => {
       let isMounted = true;
 
       const loadInitialAudio = async () => {
-         const featured = await fetchFeaturedAudiobooks(SHELF_ITEM_LIMIT).catch(() => []);
-         if (isMounted) {
-            setFeaturedAudiobooks(featured.slice(0, SHELF_ITEM_LIMIT));
+         setFeaturedAudioLoading(true);
+         try {
+            const featured = await fetchFeaturedAudiobooks(SHELF_ITEM_LIMIT);
+            if (isMounted) setFeaturedAudiobooks(featured.slice(0, SHELF_ITEM_LIMIT));
+         } catch {
+            if (isMounted) setFeaturedAudiobooks([]);
+         } finally {
+            if (isMounted) setFeaturedAudioLoading(false);
          }
       };
 
       if (shouldShowShelves) {
          lastShelfLoadYRef.current = 0;
-         if (featuredAudiobooks.length === 0) {
-            void loadInitialAudio();
-         }
+         void loadInitialAudio();
       } else {
          setFeaturedAudiobooks([]);
          setLoadingMoreShelves(false);
@@ -416,18 +437,21 @@ const Library: React.FC<LibraryProps> = ({ onBookClick, onAudiobookClick, onRead
       return () => {
          isMounted = false;
       };
-   }, [featuredAudiobooks.length, shouldShowShelves]);
+   }, [shouldShowShelves]);
 
    const handleLoadMore = useCallback(async () => {
-      if (loadingMore || !hasMore) return;
-      
+      if (shouldShowShelves || loading || loadingMore || !hasMore || loadMoreControllerRef.current) return;
+
+      const controller = new AbortController();
+      loadMoreControllerRef.current = controller;
       setLoadingMore(true);
       const nextPage = page + 1;
       try {
          const [yoBookResult, gutendexResult] = await Promise.allSettled([
-            fetchBooksFromYoBook(nextPage, selectedCategory),
-            fetchBooksFromGutendex(nextPage, selectedCategory),
+            fetchBooksFromYoBook(nextPage, selectedCategory, controller.signal),
+            fetchBooksFromGutendex(nextPage, selectedCategory, controller.signal),
          ]);
+         if (loadMoreControllerRef.current !== controller) return;
          const yoBookBooks = yoBookResult.status === 'fulfilled' ? yoBookResult.value.books : [];
          const gutendexBooks = gutendexResult.status === 'fulfilled' ? gutendexResult.value.books : [];
          const moreBooks = mergeBooksBySourcePriority(yoBookBooks, gutendexBooks);
@@ -451,11 +475,17 @@ const Library: React.FC<LibraryProps> = ({ onBookClick, onAudiobookClick, onRead
             setHasMore(false);
          }
       } catch (err) {
-         console.error("Load More Error:", err);
-         setHasMore(false);
+         if (loadMoreControllerRef.current === controller) {
+            console.error("Load More Error:", err);
+            setHasMore(false);
+         }
+      } finally {
+         if (loadMoreControllerRef.current === controller) {
+            loadMoreControllerRef.current = null;
+            setLoadingMore(false);
+         }
       }
-      setLoadingMore(false);
-   }, [loadingMore, hasMore, page, selectedCategory]);
+   }, [loading, loadingMore, hasMore, page, selectedCategory, shouldShowShelves]);
 
    // Smart Intersection Observer: On-Demand Loading
    useEffect(() => {
@@ -508,6 +538,8 @@ const Library: React.FC<LibraryProps> = ({ onBookClick, onAudiobookClick, onRead
       };
    }, [loadingMoreShelves, shouldShowShelves, visibleShelfCount]);
 
+   const schemaBooks = shouldShowShelves ? visibleShelfBooks : books;
+
    return (
       <div className="animate-fade-in pb-20">
          <Seo
@@ -529,9 +561,9 @@ const Library: React.FC<LibraryProps> = ({ onBookClick, onAudiobookClick, onRead
                      ? 'Open digital library collection for books, authors, and archive records.'
                      : `Open digital library collection for ${selectedCategory} books and archive records.`,
                },
-               ...(books.length > 0 ? [
+               ...(schemaBooks.length > 0 ? [
                   createItemListSchema(
-                     books.map((book) => ({
+                     schemaBooks.map((book) => ({
                         name: book.title,
                         path: `/book/${book.id}`,
                         image: book.coverUrl,
@@ -618,13 +650,14 @@ const Library: React.FC<LibraryProps> = ({ onBookClick, onAudiobookClick, onRead
                    </button>
                 </div>
 
-               {featuredAudiobooks.length === 0 ? (
-                  <div className="flex gap-4 overflow-hidden">
+               {featuredAudioLoading ? (
+                  <div role="status" className="flex gap-4 overflow-hidden">
+                     <span className="sr-only">Loading featured audiobooks</span>
                      {Array.from({ length: 5 }).map((_, index) => (
-                        <div key={index} className="h-72 w-40 shrink-0 animate-pulse rounded-xl border border-bit-border bg-bit-panel/40 sm:w-44" />
+                        <div key={index} aria-hidden="true" className="h-72 w-40 shrink-0 animate-pulse rounded-xl border border-bit-border bg-bit-panel/40 sm:w-44" />
                      ))}
                   </div>
-               ) : featuredAudiobooks.length > 0 && (
+               ) : featuredAudiobooks.length > 0 ? (
                   <div className="flex snap-x gap-4 overflow-x-auto scrollbar-hide pb-2 md:pb-4">
                      {featuredAudiobooks.map((audiobook) => (
                         <div key={audiobook.id} className="w-40 shrink-0 snap-start sm:w-44 lg:w-48">
@@ -632,6 +665,10 @@ const Library: React.FC<LibraryProps> = ({ onBookClick, onAudiobookClick, onRead
                         </div>
                      ))}
                   </div>
+               ) : (
+                  <p role="status" className="rounded-xl border border-bit-border bg-bit-panel/30 px-4 py-3 text-sm text-bit-muted">
+                     Featured audiobooks are unavailable right now. You can still browse the full audiobook catalog.
+                  </p>
                )}
             </section>
          )}
@@ -651,6 +688,7 @@ const Library: React.FC<LibraryProps> = ({ onBookClick, onAudiobookClick, onRead
                            onBookClick={onBookClick}
                            onRead={onRead}
                            onViewAll={(nextCategory) => navigate(`/browse/${encodeURIComponent(nextCategory)}`)}
+                           onShelfLoaded={rememberShelf}
                         />
                      ))}
                       {visibleShelfCount < CATEGORIES.length && (
