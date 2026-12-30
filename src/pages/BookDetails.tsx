@@ -1,3 +1,4 @@
+import { GeneratedBookCover } from '@/components/GeneratedBookCover';
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Book, ChapterAudio, QuestionPaper } from '@/types/index';
@@ -88,6 +89,7 @@ interface BookDetailsProps {
 }
 
 const BookDetails: React.FC<BookDetailsProps> = ({ book, allBooks, onClose, onRead, onBookClick, onAuthorClick, onCategoryClick, onBreadcrumbClick, breadcrumbPath = [] }) => {
+  const [failedCover, setFailedCover] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'read' | 'authors'>('overview');
   const [similarBooks, setSimilarBooks] = useState<Book[]>([]);
   const [editionBooks, setEditionBooks] = useState<Book[]>([]);
@@ -495,73 +497,28 @@ const BookDetails: React.FC<BookDetailsProps> = ({ book, allBooks, onClose, onRe
         </div>
       </div>
 
-      <nav className="mb-8 hidden items-center gap-3 overflow-x-auto border-b border-bit-border pb-4 scrollbar-hide whitespace-nowrap sm:mb-10 sm:flex">
-        <Link
-          to="/library"
-          className="text-[10px] font-mono text-bit-muted hover:text-bit-text uppercase tracking-[0.2em] transition-colors flex items-center gap-2 group/bc"
-        >
-          <Library size={12} className="group-hover/bc:text-bit-accent" /> Library
-        </Link>
-
-        {book.category && (
-          <>
-            <ChevronRight size={10} className="text-bit-muted/20" />
-            <button
-              onClick={() => onCategoryClick?.(book.category)}
-              className="text-[10px] font-mono text-bit-muted/60 hover:text-bit-accent uppercase tracking-[0.2em] transition-colors"
-            >
-              {book.category.length > 25 ? `${book.category.substring(0, 25)}...` : book.category}
-            </button>
-          </>
-        )}
-
-        {breadcrumbPath.map((b, i) => (
-          <React.Fragment key={`${b.id}-${i}`}>
-            <ChevronRight size={10} className="text-bit-muted/20" />
-            <button
-              onClick={() => onBreadcrumbClick ? onBreadcrumbClick(b, i) : onBookClick(b)}
-              className="text-[10px] font-mono text-bit-muted/60 hover:text-bit-accent uppercase tracking-[0.2em] transition-colors"
-            >
-              {b.title.length > 20 ? `${b.title.substring(0, 20)}...` : b.title}
-            </button>
-          </React.Fragment>
-        ))}
-
-        <ChevronRight size={10} className="text-bit-muted/20" />
-        <span className="text-[10px] font-mono text-bit-accent uppercase tracking-[0.3em] font-bold">
-          {book.title.length > 30 ? `${book.title.substring(0, 30)}...` : book.title}
-        </span>
+      <nav aria-label="Breadcrumb" className="mb-5 flex min-w-0 items-center gap-2 overflow-hidden border-b border-bit-border pb-3 text-xs text-bit-muted sm:mb-6">
+        <Link to="/library" className="shrink-0 hover:text-bit-accent focus-visible:outline focus-visible:outline-bit-accent">Library</Link>
+        {book.category && <><span aria-hidden="true" className="shrink-0 text-bit-muted/50">/</span><button type="button" onClick={() => onCategoryClick?.(book.category)} className="max-w-[28%] shrink-0 truncate hover:text-bit-accent focus-visible:outline focus-visible:outline-bit-accent" title={book.category}>{book.category}</button></>}
+        {breadcrumbPath.map((b, i) => <React.Fragment key={`${b.id}-${i}`}><span aria-hidden="true" className="hidden shrink-0 text-bit-muted/50 sm:inline">/</span><button type="button" onClick={() => onBreadcrumbClick ? onBreadcrumbClick(b, i) : onBookClick(b)} className="hidden min-w-0 max-w-[18%] truncate hover:text-bit-accent focus-visible:outline focus-visible:outline-bit-accent sm:inline" title={b.title}>{b.title}</button></React.Fragment>)}
+        <span aria-hidden="true" className="shrink-0 text-bit-muted/50">/</span>
+        <span aria-current="page" className="min-w-0 truncate font-semibold text-bit-text" title={book.title}>{book.title}</span>
       </nav>
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-12">
         <div className="h-fit lg:sticky lg:top-24 lg:col-span-4">
           <div className={`relative aspect-[4/5] w-full overflow-hidden rounded-2xl border border-bit-border bg-gradient-to-br shadow-2xl sm:aspect-[2/3] ${book.coverGradient || 'from-orange-500/20 to-purple-900/40'} group`}>
-            {book.coverUrl && (
+            {book.coverUrl && !/\/assets\/book-cover-placeholder\.svg(?:[?#]|$)/.test(book.coverUrl) && failedCover !== book.coverUrl ? (
               <img
                 src={book.coverUrl}
                 className="absolute inset-0 h-full w-full object-cover opacity-45 transition-opacity duration-700 sm:group-hover:opacity-60"
                 alt={book.title}
                 onError={(e) => {
-                  const img = e.currentTarget;
-                  if (img.dataset.fallbackApplied === 'true') return;
-                  img.dataset.fallbackApplied = 'true';
-                  img.src = '/assets/book-cover-placeholder.svg';
+                  setFailedCover(book.coverUrl || null);
                 }}
               />
-            )}
+            ) : <GeneratedBookCover book={book} research={isResearchBook(book)} paper={questionPaperCollection}><span className="absolute left-5 top-5 text-[10px] font-mono uppercase tracking-wide text-white/80">Catalog-generated cover</span></GeneratedBookCover>}
             <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent transition-all duration-500 sm:group-hover:via-black/20" />
-            {!questionPaperCollection && canReadInApp && (
-              <div className="absolute inset-0 z-10 hidden items-center justify-center opacity-0 backdrop-blur-[4px] transition-all duration-700 sm:flex sm:group-hover:opacity-100">
-                <button
-                  onClick={(e) => { e.stopPropagation(); onRead(); }}
-                  className="px-8 py-4 bg-bit-accent text-white flex items-center gap-4 rounded-full shadow-[0_0_60px_rgba(var(--bit-accent-rgb),0.6)] transform scale-75 group-hover:scale-100 transition-all duration-700 hover:scale-105 active:scale-95 border-4 border-black/10 group/btn relative overflow-hidden"
-                >
-                  <div className="absolute inset-0 bg-white opacity-0 group-hover/btn:opacity-20 transition-opacity" />
-                  <BookOpen size={24} className="relative z-10" />
-                  <span className="text-xs font-mono font-bold tracking-[0.2em] relative z-10 uppercase">READ</span>
-                </button>
-              </div>
-            )}
             <div className="absolute inset-0 flex flex-col justify-end p-5 sm:p-8">
               <div className="mb-3 flex flex-wrap items-center gap-2 sm:mb-4">
                 <button
@@ -571,7 +528,7 @@ const BookDetails: React.FC<BookDetailsProps> = ({ book, allBooks, onClose, onRe
                   {book.category}
                 </button>
               </div>
-              <h1 className="mb-4 line-clamp-3 text-2xl font-display font-bold leading-tight tracking-tight text-white transition-colors duration-500 group-hover:text-bit-accent sm:mb-6 sm:text-4xl md:text-5xl">{book.title}</h1>
+              <h1 className="mb-4 line-clamp-3 text-2xl font-display font-bold leading-tight tracking-tight text-white sm:mb-6 sm:text-4xl md:text-5xl">{book.title}</h1>
               <div className="mb-5 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-l-2 border-bit-accent/30 py-1 pl-4 italic sm:mb-10 sm:gap-x-4 sm:gap-y-2">
                 <span className="text-base text-white/70 font-sans sm:text-xl">{book.collection_name ? 'in' : 'by'}</span>
                 {!book.collection_name && visibleHeroAuthors.length > 0 ? (
@@ -617,7 +574,7 @@ const BookDetails: React.FC<BookDetailsProps> = ({ book, allBooks, onClose, onRe
           {!questionPaperCollection && canReadInApp && (
             <button
               onClick={() => onRead()}
-              className="mt-4 flex w-full items-center justify-center gap-3 rounded-xl bg-bit-accent px-5 py-3 text-xs font-mono font-bold uppercase tracking-widest text-white shadow-lg shadow-bit-accent/20 transition-all active:scale-95 sm:hidden"
+              className="mt-4 flex w-full items-center justify-center gap-3 rounded-xl bg-bit-accent px-5 py-3 text-xs font-mono font-bold uppercase tracking-widest text-white shadow-lg shadow-bit-accent/20 transition-all active:scale-95 focus-visible:outline focus-visible:outline-bit-accent sm:hidden"
             >
               <BookOpen size={17} /> Read
             </button>

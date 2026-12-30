@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, FileText, Filter, Library, Loader2, Search, X } from 'lucide-react';
 import type { Book } from '@/types/index';
 import { HighlightedText } from '@/components/HighlightedText';
+import { FolioCover } from '@/components/GeneratedBookCover';
 import { PAPER_FILTERS, PAPER_KIND_LABELS, PAPER_PAGE_SIZE, emptyPaperFacets, fetchPapers, paperCollectionPath, paperQueryParams, paperReaderBook, parsePaperQuery, type PaperFacet, type PaperFilter, type PaperQuery, type PaperRecord, type PaperResponse, type PaperSort } from '@/services/paperService';
 
 const count = (value: number) => new Intl.NumberFormat('en').format(value);
@@ -15,37 +16,10 @@ const kindOrder = ['past', 'model', 'supplementary', 'unknown'];
 // Use a short form only when the exact acronym appears in the supplied name.
 const compactAuthority = (authority: string | null) => authority?.match(/\(([A-Z][A-Z0-9 .&-]{1,13})\)$/)?.[1] || authority || '';
 
-const paperThemes = {
-  past: {background:'from-emerald-900/40 via-bit-panel to-cyan-700/20',accent:'text-emerald-300',border:'border-emerald-400/30'},
-  model: {background:'from-amber-900/35 via-bit-panel to-orange-700/15',accent:'text-amber-300',border:'border-amber-400/30'},
-  supplementary: {background:'from-violet-900/35 via-bit-panel to-fuchsia-700/15',accent:'text-violet-300',border:'border-violet-400/30'},
-  unknown: {background:'from-slate-700/30 via-bit-panel to-blue-900/25',accent:'text-sky-300',border:'border-sky-400/25'},
-};
 function PaperCover({ paper }: { paper: PaperRecord }) {
-  const theme = paperThemes[paper.kind];
-  return <div data-paper-cover="Catalog-generated cover" className={`relative h-full w-full overflow-hidden bg-gradient-to-br ${theme.background} text-left`}>
-    <div className="absolute inset-0 opacity-30" style={{backgroundImage:'linear-gradient(rgba(148,163,184,.13) 1px, transparent 1px),linear-gradient(90deg,rgba(148,163,184,.13) 1px,transparent 1px)',backgroundSize:'18px 18px'}}/>
-    <div className="absolute right-[-1.75rem] top-8 h-24 w-24 rotate-12 rounded-lg border border-bit-border/60"/>
-    <div className="absolute right-[-.8rem] top-6 h-24 w-24 rotate-12 rounded-lg border border-bit-border/40"/>
-    <div className="relative flex h-full flex-col p-3">
-      <div className="flex items-start justify-between gap-1">
-        <span className={`max-w-[78%] rounded-md border ${theme.border} bg-bit-bg/55 px-1.5 py-1 text-[8px] font-mono font-bold uppercase leading-tight tracking-wide text-bit-text`}>{PAPER_KIND_LABELS[paper.kind]}</span>
-        <FileText size={19} strokeWidth={1.5} className={`shrink-0 ${theme.accent}`}/>
-      </div>
-      <div aria-hidden="true" className="mt-auto flex items-center justify-start gap-1.5">
-        <span className="h-1 w-8 rounded-full bg-bit-border"/><span className="h-1 w-3 rounded-full bg-bit-border"/>
-      </div>
-      <div className="mt-3">
-        <p className="mb-1 line-clamp-1 text-[9px] font-mono font-semibold uppercase tracking-wide text-bit-muted">{paper.subject || 'Question paper'}</p>
-        <p className="line-clamp-4 font-display text-sm font-bold leading-tight text-bit-text sm:text-base" title={paper.title}>{paper.title}</p>
-        <div className="mt-2 flex items-center justify-between gap-1.5 border-t border-bit-border/70 pt-2">
-          <span className="line-clamp-1 text-[8px] uppercase tracking-wide text-bit-muted">{compactAuthority(paper.authority) || '\u00a0'}</span>
-          <span className="shrink-0 font-mono text-[9px] font-semibold text-bit-text">{paper.year || '\u00a0'} {paper.yearCalendar || ''}</span>
-        </div>
-        <span className="mt-2 block text-[8px] font-mono uppercase tracking-wide text-bit-muted">Catalog-generated cover</span>
-      </div>
-    </div>
-  </div>;
+  return <FolioCover kind="paper" title={paper.title} label={PAPER_KIND_LABELS[paper.kind]}
+    author={compactAuthority(paper.authority)}
+    metadata={[paper.year, paper.year && paper.yearCalendar].filter(Boolean).join(' ')} />;
 }
 
 function PaperCard({ paper, query, onRead, from }: { paper: PaperRecord; query: string; onRead: (book: Book) => void; from: string }) {

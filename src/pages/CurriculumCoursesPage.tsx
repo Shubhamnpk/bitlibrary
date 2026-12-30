@@ -7,7 +7,7 @@ import BookCard from '@/components/BookCard';
 import Seo from '@/components/Seo';
 import { fetchYoBookCourseCollection, fetchYoBookTextbookCollection } from '@/services/bookService';
 import { truncate } from '@/lib/seo';
-import { buildCourseShelves, coursePaperPath, courseResourceSections } from '@/lib/courseShelves';
+import { buildCourseShelves, coursePaperPath, courseResourceSections, courseGradeCounts, type CourseGradeFilter } from '@/lib/courseShelves';
 import { fetchPapers, parsePaperQuery, type PaperFacet } from '@/services/paperService';
 
 interface CurriculumCoursesPageProps {
@@ -39,6 +39,7 @@ const CurriculumCoursesPage: React.FC<CurriculumCoursesPageProps> = ({ onBookCli
   const [partial, setPartial] = useState(false);
   const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState('');
+  const [gradeFilter, setGradeFilter] = useState<CourseGradeFilter>('all');
   const [bookLimit, setBookLimit] = useState(12);
   const [guideLimit, setGuideLimit] = useState(6);
   const [activeSection, setActiveSection] = useState<"books" | "guides" | "papers">("books");
@@ -96,14 +97,17 @@ const CurriculumCoursesPage: React.FC<CurriculumCoursesPageProps> = ({ onBookCli
   const selectedCourseData = courses.find(course => course.name === selectedCourse);
   const visibleCourses = courses.filter(course => course.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const totalCourses = courses.length;
-  const sections = selectedCourseData ? courseResourceSections(selectedCourseData) : null;
+  const sections = selectedCourseData ? courseResourceSections(selectedCourseData, gradeFilter) : null;
+  const gradeOptions = selectedCourseData ? courseGradeCounts(selectedCourseData) : [];
+  const selectedGradeLabel = gradeOptions.find(option => option.value === gradeFilter)?.label;
+  const matchingResourceCount = (sections?.books.length ?? 0) + (sections?.guides.length ?? 0);
   const selectedPaperCount = selectedCourseData?.pastSubjects.reduce((sum, facet) => sum + facet.count, 0) || 0;
   const CourseIcon = selectedCourseData ? (courseIcons[selectedCourseData.name] || Library) : GraduationCap;
   const chooseCourse = (name: string) => {
-    setSelectedCourse(name); setBookLimit(12); setGuideLimit(6); setActiveSection('books');
+    setSelectedCourse(name); setGradeFilter('all'); setBookLimit(12); setGuideLimit(6); setActiveSection('books');
     window.scrollTo({top: 0, behavior: 'auto'});
   };
-  const clearCourse = () => { setSelectedCourse(null); setQuery(''); window.scrollTo({top: 0, behavior: 'auto'}); };
+  const clearCourse = () => { setSelectedCourse(null); setGradeFilter('all'); setQuery(''); window.scrollTo({top: 0, behavior: 'auto'}); };
 
   return (
     <div className="animate-fade-in pb-20 pt-2 md:pt-10" data-course-page>
@@ -121,7 +125,7 @@ const CurriculumCoursesPage: React.FC<CurriculumCoursesPageProps> = ({ onBookCli
             <p className="mt-2 max-w-xl text-sm leading-relaxed text-bit-muted">{selectedCourseData ? 'Explore books, teacher guides and past papers for this subject.' : 'Explore available subject collections and find textbooks, learning resources and related past papers.'}</p>
           </div>
           <div className="flex self-start items-baseline gap-2 rounded-lg border border-bit-border bg-bit-panel/35 px-3 py-2 lg:min-w-32 lg:flex-col lg:items-center lg:gap-0 lg:px-4 lg:py-3 lg:text-center">
-            <p className="font-display text-xl font-bold text-bit-text lg:text-2xl">{loading ? '—' : count(selectedCourseData?.books.length ?? totalCourses)}</p>
+            <p className="font-display text-xl font-bold text-bit-text lg:text-2xl">{loading ? '—' : count(selectedCourseData ? (activeSection === 'papers' ? selectedCourseData.books.length : matchingResourceCount) : totalCourses)}</p>
             <p className="text-[10px] font-mono uppercase tracking-wide text-bit-muted lg:mt-1">{selectedCourseData ? 'Resources' : 'Courses'}</p>
           </div>
         </div>
@@ -129,13 +133,25 @@ const CurriculumCoursesPage: React.FC<CurriculumCoursesPageProps> = ({ onBookCli
       {!loading && partial && <div role="status" className="mb-5 rounded-lg border border-bit-border bg-bit-panel/20 p-3 text-sm text-bit-muted">Some catalog sources are unavailable. Showing available resources. <button className="font-bold text-bit-accent" onClick={() => setRetry(value => value + 1)}>Retry</button></div>}
       {loading ? <div role="status" aria-label="Loading course shelves" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">{Array.from({length:8},(_,i)=><div key={i} className="h-36 animate-pulse rounded-xl border border-bit-border bg-bit-panel/35"/>)}</div>
       : selectedCourseData && sections ? <section>
+        {activeSection !== 'papers' && <div className="mb-4 flex flex-wrap items-end gap-3">
+          <label className="min-w-0 w-full sm:w-64">
+            <span className="mb-1.5 block text-xs font-semibold text-bit-muted">Grade &amp; level</span>
+            <select aria-label="Grade and level" value={gradeFilter} onChange={event => {setGradeFilter(event.target.value as CourseGradeFilter); setBookLimit(12); setGuideLimit(6);}} className="h-11 w-full rounded-lg border border-bit-border bg-bit-panel px-3 text-sm text-bit-text outline-none focus:border-bit-accent">
+              {gradeOptions.filter(opt => opt.value === 'all').map(opt => <option key={opt.value} value={opt.value}>{opt.label} ({count(opt.count)})</option>)}
+              <optgroup label="School levels">{gradeOptions.filter(opt => ['basic','secondary','upper-secondary'].includes(opt.value) && opt.count > 0).map(opt => <option key={opt.value} value={opt.value}>{opt.label} ({count(opt.count)})</option>)}</optgroup>
+              <optgroup label="Individual grades">{gradeOptions.filter(opt => opt.value.startsWith('grade-') && opt.count > 0).map(opt => <option key={opt.value} value={opt.value}>{opt.label} ({count(opt.count)})</option>)}</optgroup>
+              {gradeOptions.filter(opt => opt.value === 'unrecorded' && opt.count > 0).map(opt => <option key={opt.value} value={opt.value}>{opt.label} ({count(opt.count)})</option>)}
+            </select>
+          </label>
+          {gradeFilter !== 'all' && <button type="button" className={outlineButton} onClick={()=>{setGradeFilter('all');setBookLimit(12);setGuideLimit(6);}}>Clear filter</button>}
+        </div>}
         <div role="group" aria-label="Course resources" className="mb-6 flex gap-1 overflow-x-auto border-b sm:gap-2 border-bit-border pb-2">
           {([['books','Books',sections.books.length],['guides','Teacher guides',sections.guides.length],['papers','Past papers',selectedPaperCount]] as const).map(([key,label,total]) => <button key={key} aria-pressed={activeSection === key} type="button" onClick={()=>setActiveSection(key)} className={`min-h-11 shrink-0 rounded-lg border px-2 py-2 text-xs font-semibold transition-colors sm:px-3 sm:text-sm focus-visible:outline focus-visible:outline-bit-accent ${activeSection === key ? 'border-bit-accent/35 bg-bit-accent/10 text-bit-accent' : 'border-transparent text-bit-muted hover:bg-bit-panel/45 hover:text-bit-text'}`}>{label} <span className="ml-0.5 font-mono text-[10px] opacity-75 sm:ml-1 sm:text-xs">{papersUnavailable && key==='papers' ? '—' : count(total)}</span></button>)}
         </div>
         <div>
         {activeSection === 'papers' ? <section aria-label="Past papers for this course" className="rounded-xl border border-bit-border bg-bit-panel/30 p-5 sm:p-7">
           <h2 className="font-display text-xl font-semibold text-bit-text">Past papers</h2>
-          <p className="mt-2 text-sm leading-relaxed text-bit-muted">Papers share this subject tag. Verify the exam authority, year and level before use.</p>
+          <p className="mt-2 text-sm leading-relaxed text-bit-muted">Papers share this subject tag. The grade filter applies only to books and teacher guides; verify the exam authority, year and level before use.</p>
           {selectedCourseData.pastSubjects.map(facet => <Link key={facet.value} to={coursePaperPath(facet)} className={primaryButton+' mt-5'}>Browse {facet.label} past papers ({count(facet.count)}) <ChevronRight size={15}/></Link>)}
           {!selectedCourseData.pastSubjects.length && <p className="mt-4 text-sm text-bit-muted">{papersUnavailable ? 'Paper catalog is temporarily unavailable.' : 'No matching past-paper subject tag is recorded.'} <Link className="font-semibold text-bit-accent" to="/papers">Browse Exam Papers</Link></p>}
         </section> : (() => {
@@ -145,7 +161,7 @@ const CurriculumCoursesPage: React.FC<CurriculumCoursesPageProps> = ({ onBookCli
           return <section aria-label={title}>
             <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="font-display text-xl font-semibold text-bit-text">{title}</h2>
-              <p className="text-xs text-bit-muted">{count(items.length)} resources</p>
+              <p className="text-xs text-bit-muted">{count(items.length)} resources{gradeFilter !== 'all' && selectedGradeLabel ? ' · ' + selectedGradeLabel : ''}</p>
             </div>
             {items.length ? <div className="bit-card-grid min-w-0">{items.slice(0,limit).map(book => <BookCard key={book.id} variant="compact" book={book} onClick={onBookClick} onRead={onRead} courseResource researchResult/>)}</div> : <div className="rounded-xl border border-dashed border-bit-border bg-bit-panel/20 p-8 text-center"><BookOpen className="mx-auto mb-3 text-bit-accent" size={26}/><p className="text-sm text-bit-muted">No {activeSection === 'books' ? 'books' : 'teacher guides'} recorded for this course.</p></div>}
             {items.length > limit && <button className={outlineButton+' mt-5'} onClick={()=>activeSection === 'books' ? setBookLimit(value=>value+12) : setGuideLimit(value=>value+12)}>Show more ({count(Math.min(limit,items.length))} of {count(items.length)})</button>}

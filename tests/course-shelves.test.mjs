@@ -33,3 +33,20 @@ test('textbooks come first, teacher guides stay secondary; a learner reference g
  assert.equal(shelf.books.length,sections.books.length+sections.guides.length);
  assert.equal(shelf.books[0].id,'guide','do not mutate shelf data');
 });
+test('grade filters use recorded grades, preserve multi-grade books and keep paper counts separate',()=>{
+ const shelf=lib.buildCourseShelves([
+  b('primary','English',{grade:5}),b('grade8','English',{grade:8}),b('grade9','English',{grade:9}),
+  b('upper','English',{grade:11}),b('other','English',{title:'Book with no recorded grade',level:7}),
+  b('guide','English',{title:"Teacher's Guide",grade:12}),b('multigrade','English'),
+  b('invalid','English',{grade:13})
+ ],[{value:'English',label:'English',count:2}],[b('multigrade','English',{grade:8}),b('multigrade','English',{grade:9})])[0];
+ assert.equal(shelf.books.length,8);
+ assert.equal(lib.courseGradeCounts(shelf).find(x=>x.value==='basic').count,3);
+ assert.equal(lib.courseGradeCounts(shelf).find(x=>x.value==='secondary').count,4);
+ assert.equal(lib.courseGradeCounts(shelf).find(x=>x.value==='upper-secondary').count,2);
+ assert.equal(lib.courseGradeCounts(shelf).find(x=>x.value==='unrecorded').count,2);
+ assert.deepEqual(lib.courseResourceSections(shelf,'grade-9').books.map(x=>x.id).sort(),['grade9','multigrade']);
+ assert.deepEqual(lib.courseResourceSections(shelf,'grade-12').guides.map(x=>x.id),['guide']);
+ assert.deepEqual(lib.courseResourceSections(shelf,'unrecorded').books.map(x=>x.id).sort(),['invalid','other']);
+ assert.equal(shelf.pastSubjects[0].count,2);
+});

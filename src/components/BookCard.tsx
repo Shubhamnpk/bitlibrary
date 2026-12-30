@@ -1,11 +1,12 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Book } from '@/types/index';
-import { BookOpen, Bookmark, BarChart, Files, Download } from 'lucide-react';
+import { BookOpen, Bookmark, Files, Download } from 'lucide-react';
 import { toggleSavedBook, useLocalUserState } from '@/lib/local-user';
 import { readReaderEntry, getPdfReaderProgressKey } from '@/lib/storage-manager';
 import { isPdfLikeUrl } from '@/lib/url-utils';
 import { getStudyId } from '@/lib/pdf-reader-storage';
+import { GeneratedBookCover } from './GeneratedBookCover';
 import { HighlightedText } from './HighlightedText';
 import { formatCompactAuthors, getBookAuthors } from '@/lib/authors';
 import { getAccessMode } from '@/lib/access';
@@ -23,43 +24,6 @@ interface BookCardProps {
   /** Course shelf cards use readable document fallback and uncropped publisher covers. */
   courseResource?: boolean;
 }
-
-const researchCoverThemes = [
-  {
-    bg: 'from-cyan-500/18 via-bit-panel to-emerald-500/20',
-    accent: 'text-cyan-200',
-    border: 'border-cyan-300/30',
-    chip: 'bg-cyan-300/10 text-cyan-100',
-  },
-  {
-    bg: 'from-amber-400/18 via-bit-panel to-rose-500/18',
-    accent: 'text-amber-100',
-    border: 'border-amber-200/30',
-    chip: 'bg-amber-200/10 text-amber-100',
-  },
-  {
-    bg: 'from-lime-400/16 via-bit-panel to-sky-500/18',
-    accent: 'text-lime-100',
-    border: 'border-lime-200/30',
-    chip: 'bg-lime-200/10 text-lime-100',
-  },
-  {
-    bg: 'from-fuchsia-400/14 via-bit-panel to-orange-400/18',
-    accent: 'text-fuchsia-100',
-    border: 'border-fuchsia-200/30',
-    chip: 'bg-fuchsia-200/10 text-fuchsia-100',
-  },
-];
-
-const getInitials = (value: string) => (
-  value
-    .split(/[^a-z0-9]+/i)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join('')
-    .toUpperCase() || 'R'
-);
 
 const RESEARCH_SOURCES = new Set([
   'arXiv',
@@ -86,8 +50,8 @@ const BookCard = React.memo<BookCardProps>(({
 }) => {
   const navigate = useNavigate();
   const { state } = useLocalUserState();
-  const [showOverlay, setShowOverlay] = React.useState(false);
-  const [failedCourseCover, setFailedCourseCover] = React.useState<string | null>(null);
+  const [failedCover, setFailedCover] = React.useState<string | null>(null);
+  const [failedProxy, setFailedProxy] = React.useState<string | null>(null);
   const isSaved = state.savedBooks.some((entry) => entry.id === book.id);
   const savedProgress = showProgress ? readReaderEntry<{ chapterIndex?: number; totalChapters?: number }>(getPdfReaderProgressKey(book.id)) : null;
   const hasChapterProgress = typeof savedProgress?.chapterIndex === 'number';
@@ -124,12 +88,7 @@ const BookCard = React.memo<BookCardProps>(({
     : formatCompactAuthors(displayAuthors, { maxVisible: variant === 'compact' ? 1 : 2 });
   const fullAuthorText = displayAuthors.map((author) => author.name).join(', ');
   const primaryAuthor = displayAuthors[0]?.name || book.author;
-  const researchSourceLabel = courseResource ? 'Cover unavailable' : book.source || 'Research';
-  const isResearchCover = courseResource || RESEARCH_SOURCES.has(researchSourceLabel) || /^(arxiv|s2|pmc|epmc|openalex|crossref|datacite|yobook-research)-/.test(book.id);
-  const researchTheme = researchCoverThemes[Math.abs(book.id.length + book.title.length) % researchCoverThemes.length];
-  const researchType = book.bookshelves?.find((value) => ['Thesis', 'Report'].includes(value)) || book.category.split(',')[0] || 'Research';
-  const researchLevel = courseResource ? (book.grade ? 'Class ' + book.grade : '') : book.bookshelves?.find((value) => /bachelor|masters|m\.phil|ph\.?d/i.test(value)) || book.year || researchSourceLabel;
-  const researchMark = getInitials(courseResource || researchSourceLabel === 'YoBook Research' ? book.category : researchSourceLabel);
+  const isResearchCover = !courseResource && (researchResult || RESEARCH_SOURCES.has(book.source || '') || /^(arxiv|s2|pmc|epmc|openalex|crossref|datacite|yobook-research)-/.test(book.id));
 
   // Generate a deterministic aesthetic gradient based on ID
   const gradients = [
@@ -142,17 +101,18 @@ const BookCard = React.memo<BookCardProps>(({
   const bgGradient = gradients[book.title.length % gradients.length];
 
   // Optimization: Image Proxy for better performance & WebP compression
-  const proxiedCoverUrl = courseResource ? (book.coverUrl && /^https?:\/\//i.test(book.coverUrl) && failedCourseCover !== book.coverUrl ? book.coverUrl : null) : book.coverUrl && /^https?:\/\//i.test(book.coverUrl)
-    ? `https://images.weserv.nl/?url=${encodeURIComponent(book.coverUrl)}&w=300&h=450&fit=cover&output=webp`
-    : book.coverUrl || null;
+  const originalCoverUrl = book.coverUrl && !/\/assets\/book-cover-placeholder\.svg(?:[?#]|$)/.test(book.coverUrl) ? book.coverUrl : null;
+  const proxiedCoverUrl = originalCoverUrl && !courseResource && /^https?:\/\//i.test(originalCoverUrl)
+    ? `https://images.weserv.nl/?url=${encodeURIComponent(originalCoverUrl)}&w=300&h=450&fit=cover&output=webp` : originalCoverUrl;
+  // A failed image proxy is not proof that the real publisher artwork is unavailable.
+  const visibleCoverUrl = failedProxy === proxiedCoverUrl ? originalCoverUrl : proxiedCoverUrl;
+  const showOriginalCover = !!visibleCoverUrl && failedCover !== visibleCoverUrl;
+
 
   return (
     <div
       onClick={() => {
-        if (researchResult) { onClick(book); return; }
-        const isHoverDevice = window.matchMedia('(hover: hover)').matches;
-        if (isHoverDevice) { onClick(book); return; }
-        if (showOverlay) { onClick(book); } else { setShowOverlay(true); }
+        onClick(book);
       }}
       className={`group relative flex h-full w-full flex-col overflow-hidden rounded-xl border border-bit-border bg-bit-panel/30 hover:bg-bit-panel/50 transition-all duration-300 cursor-pointer hover:-translate-y-1 hover:border-bit-accent/30 ${variant === 'compact' ? 'p-0' : 'shadow-sm'}`}
     >
@@ -168,81 +128,19 @@ const BookCard = React.memo<BookCardProps>(({
         {/* Cover Aspect Ratio container */}
         <div className="aspect-[4/5] w-full bg-gradient-to-b from-bit-panel/40 to-transparent flex items-center justify-center border-b border-bit-border shadow-md overflow-hidden group-hover:scale-[1.01] transition-transform duration-500 relative">
 
-          {proxiedCoverUrl ? (
+          {showOriginalCover ? (
             <img
-              src={proxiedCoverUrl}
+              src={visibleCoverUrl!}
               loading="lazy"
-              className={courseResource ? "w-full h-full object-contain bg-bit-panel/50" : "w-full h-full object-cover group-hover:scale-110 transition-transform duration-[3s] ease-out opacity-80 group-hover:opacity-100"}
+              className={courseResource ? "w-full h-full object-contain bg-bit-panel/50" : researchResult ? "w-full h-full object-cover group-hover:scale-110 transition-transform duration-[3s] ease-out opacity-80 group-hover:opacity-100" : "w-full h-full object-cover opacity-100 transition-opacity duration-300"}
               alt={book.title}
-              onError={(e) => {
-                if (courseResource) { setFailedCourseCover(proxiedCoverUrl); return; }
-                // Fall back to the local placeholder if the cover proxy fails
-                const img = e.currentTarget;
-                if (img.dataset.fallbackApplied === 'true') return;
-                img.dataset.fallbackApplied = 'true';
-                img.src = '/assets/book-cover-placeholder.svg';
-                img.classList.add('opacity-40');
+              onError={() => {
+                if (visibleCoverUrl === proxiedCoverUrl && proxiedCoverUrl !== originalCoverUrl) setFailedProxy(proxiedCoverUrl);
+                else setFailedCover(visibleCoverUrl);
               }}
             />
           ) : (
-            // Abstract Book Cover Art
-            isResearchCover ? (
-              <div data-cover-unavailable={courseResource || undefined} className={`relative h-full w-full overflow-hidden bg-gradient-to-br ${researchTheme.bg} ${courseResource ? "p-3" : "p-4"} text-left`}>
-                <div
-                  className="absolute inset-0 opacity-25"
-                  style={{
-                    backgroundImage: 'linear-gradient(rgba(255,255,255,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.08) 1px, transparent 1px)',
-                    backgroundSize: '18px 18px',
-                  }}
-                />
-                <div className="absolute -right-10 top-12 h-32 w-32 rounded-full border border-white/10" />
-                <div className="absolute -bottom-12 -left-8 h-32 w-32 rounded-full border border-white/10" />
-                <div className="relative flex h-full flex-col">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className={`rounded-md border ${researchTheme.border} bg-bit-bg/35 px-2 py-1 font-mono text-[8px] font-bold uppercase tracking-widest ${researchTheme.accent}`}>
-                      {researchSourceLabel}
-                    </div>
-                    {!courseResource && <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md border ${researchTheme.border} bg-bit-bg/35 font-display text-sm font-black ${researchTheme.accent}`}>
-                      {researchMark}
-                    </div>}
-                  </div>
-                  <div className="mt-auto">
-                    <div className={`mb-3 inline-flex max-w-full rounded-full px-2.5 py-1 font-mono text-[8px] font-bold uppercase tracking-widest ${researchTheme.chip}`}>
-                      <span className="truncate">{researchType}</span>
-                    </div>
-                    <h3 className={`mb-3 line-clamp-5 font-display ${courseResource ? "text-sm sm:text-base" : "text-[1.05rem]"} font-bold leading-tight text-bit-text`} title={book.title}>
-                      <HighlightedText text={book.title} query={searchQuery} />
-                    </h3>
-                    <div className="flex items-end justify-between gap-3 border-t border-white/10 pt-3">
-                      <p className="line-clamp-2 min-w-0 text-[9px] font-mono uppercase tracking-widest text-bit-muted/80">
-                        <HighlightedText text={book.author} query={searchQuery} />
-                      </p>
-                      <p className={`shrink-0 font-mono text-[9px] font-bold uppercase tracking-widest ${researchTheme.accent}`}>
-                        {researchLevel}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="relative h-full w-full bg-bit-panel/50">
-                <div
-                  className="absolute inset-0 opacity-20"
-                  style={{
-                    backgroundImage: 'radial-gradient(circle at 18px 18px, rgba(255,255,255,.12) 1px, transparent 1px)',
-                    backgroundSize: '28px 28px',
-                  }}
-                />
-                <div className="absolute bottom-4 left-4 right-4">
-                  <h3 className="font-display font-bold text-lg leading-tight text-bit-text mb-1 line-clamp-3" title={book.title}>
-                     <HighlightedText text={book.title} query={searchQuery} />
-                  </h3>
-                  <p className="text-[10px] text-bit-muted/40 font-mono tracking-widest uppercase">
-                     <HighlightedText text={book.author} query={searchQuery} />
-                  </p>
-                </div>
-              </div>
-            )
+            <GeneratedBookCover book={book} searchQuery={searchQuery} research={isResearchCover} paper={isQuestionPaperCollection} courseResource={courseResource} cardChrome={courseResource ? 'bookmark' : 'both'} />
           )}
 
           {/* Category is already shown in the course shelf header. */}
@@ -272,34 +170,6 @@ const BookCard = React.memo<BookCardProps>(({
             </div>
           )}
 
-          {/* Cinematic Overlay & Action HUD Stack */}
-          {!researchResult && <div className={`absolute inset-0 bg-bit-panel/90 backdrop-blur-[6px] transition-all duration-500 flex flex-col items-center justify-center p-6 gap-3 z-20 ${showOverlay ? 'opacity-100' : 'opacity-0 md:group-hover:opacity-100'}`}>
-            {onRead && accessMode === 'read' && (
-              <button
-                onClick={(e) => { e.stopPropagation(); onRead(book); }}
-                className="w-full py-3 bg-bit-accent text-white rounded-xl shadow-lg shadow-bit-accent/30 flex items-center justify-center gap-3 transform -translate-y-4 group-hover:translate-y-0 transition-all duration-500 hover:scale-105 active:scale-95 border-2 border-bit-accent/10 group/btn"
-              >
-                <BookOpen size={18} />
-                <span className="text-[10px] font-mono font-bold tracking-widest uppercase">Read</span>
-              </button>
-            )}
-            {accessMode === 'download' && primaryDownloadOption && (
-              <button
-                onClick={(e) => { e.stopPropagation(); downloadResource(primaryDownloadOption); }}
-                className="w-full py-3 bg-bit-accent text-white rounded-xl shadow-lg shadow-bit-accent/30 flex items-center justify-center gap-3 transform -translate-y-4 group-hover:translate-y-0 transition-all duration-500 hover:scale-105 active:scale-95 border-2 border-bit-accent/10 group/btn"
-              >
-                <Download size={18} />
-                <span className="text-[10px] font-mono font-bold tracking-widest uppercase">Download</span>
-              </button>
-            )}
-            <button
-              onClick={(e) => { e.stopPropagation(); onClick(book); }}
-              className="w-full py-3 bg-bit-panel/50 text-bit-text rounded-xl border border-bit-border flex items-center justify-center gap-2.5 transform translate-y-4 group-hover:translate-y-0 transition-all duration-500 hover:bg-bit-panel/80 hover:border-bit-accent/30 hover:scale-105 active:scale-95"
-            >
-              <BarChart size={15} className="rotate-90" />
-              <span className="text-[10px] font-mono font-bold tracking-[0.12em] uppercase text-bit-muted">View Details</span>
-            </button>
-          </div>}
 
           {hasProgress && (
             <div className="absolute bottom-2 right-2 z-30 flex items-center justify-center">
@@ -319,7 +189,7 @@ const BookCard = React.memo<BookCardProps>(({
               </span>
             </div>
           )}
-          {!courseResource && <div className="absolute inset-0 bg-gradient-to-t from-bit-panel/60 via-transparent to-transparent opacity-60 pointer-events-none" />}
+          {!courseResource && showOriginalCover && <div className="absolute inset-0 bg-gradient-to-t from-bit-panel/60 via-transparent to-transparent opacity-60 pointer-events-none" />}
         </div>
 
         {/* Content Sector */}
@@ -327,15 +197,15 @@ const BookCard = React.memo<BookCardProps>(({
           <div className="flex flex-col h-full">
             <div className={variant === 'full' ? 'mb-4' : ''}>
               <h3 className={`font-display font-bold text-bit-text leading-tight group-hover:text-bit-accent transition-colors mb-1 ${researchResult ? 'min-w-0 text-sm' : variant === 'full' ? 'text-base min-h-[2.5rem] line-clamp-2' : 'text-sm line-clamp-1'}`} title={book.title}>
-                {researchResult ? <button type="button" onClick={event => { event.stopPropagation(); onClick(book); }} className="block w-full min-w-0 truncate text-left hover:text-bit-accent focus-visible:text-bit-accent" aria-label={book.title} title={book.title}><HighlightedText text={book.title} query={searchQuery} /></button> : <HighlightedText text={book.title} query={searchQuery} />}
+                <button type="button" onClick={event => { event.stopPropagation(); onClick(book); }} className={`block w-full min-w-0 text-left hover:text-bit-accent focus-visible:text-bit-accent ${variant === "full" && !researchResult ? "line-clamp-2" : "truncate"}`} aria-label={book.title} title={book.title}><HighlightedText text={book.title} query={searchQuery} /></button>
               </h3>
-              <button 
+              {(compactAuthorText.trim() && !/^(?:unknown(?: author)?|not recorded|not available|n\/?a|none|-)$/i.test(compactAuthorText.trim())) && <button 
                 onClick={(e) => { e.stopPropagation(); onAuthorClick?.(primaryAuthor); }}
                 className={`${variant === 'compact' ? 'line-clamp-1' : 'line-clamp-2 min-h-[2rem]'} text-left text-[9px] text-bit-muted/70 hover:text-bit-accent font-mono tracking-widest uppercase transition-colors`}
                 title={fullAuthorText}
               >
                 {book.collection_name ? 'Collection ' : 'By '}<HighlightedText text={compactAuthorText} query={searchQuery} />
-              </button>
+              </button>}
               {(resourceFormats.length > 0 || isQuestionPaperCollection) && (
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {isQuestionPaperCollection && (
@@ -355,7 +225,14 @@ const BookCard = React.memo<BookCardProps>(({
               )}
             </div>
 
-            {researchResult && (
+            {!courseResource && !researchResult && (accessMode === 'read' && onRead || accessMode === 'download' && primaryDownloadOption) && (
+              <div className="mt-auto pt-2">
+                <button type="button" onClick={event => { event.stopPropagation(); if (accessMode === 'read') onRead?.(book); else if (primaryDownloadOption) downloadResource(primaryDownloadOption); }} className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-1.5 py-1.5 text-xs font-medium text-bit-muted transition-colors hover:text-bit-accent focus-visible:outline focus-visible:outline-bit-accent group-hover:text-bit-accent">
+                  {accessMode === 'read' ? <><BookOpen size={14}/> Read</> : <><Download size={14}/> Download</>}
+                </button>
+              </div>
+            )}
+            {!courseResource && researchResult && (
               <div className="mt-auto pt-3">
                 <button type="button" onClick={event => { event.stopPropagation(); if (accessMode === 'read' && onRead) onRead(book); else onClick(book); }} className="w-full min-h-10 rounded-md border border-bit-accent/35 px-2 py-2 text-center text-xs font-semibold leading-tight text-bit-accent hover:bg-bit-accent/10 focus-visible:outline focus-visible:outline-bit-accent">
                   {accessMode === 'read' && onRead ? 'Read in BitLibrary' : 'View details'}
