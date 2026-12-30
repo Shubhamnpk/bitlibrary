@@ -2065,6 +2065,42 @@ export const fetchYoBookBooksBySource = async (source: string, limit = 100, sign
   }
 };
 
+/** Complete, bounded course-source fetch. Never cache partial or failed pages. */
+export const fetchYoBookCourseCollection = async (signal?: AbortSignal): Promise<{ books: Book[]; partial: boolean }> => {
+  const key = 'yobook-course-complete-v1';
+  const cached = getFromCache<Book[]>(key);
+  if (cached?.length) return { books: cached, partial: false };
+  const limit = 200;
+  const load = (page: number) => withProviderDeadline(async requestSignal => {
+    const params = new URLSearchParams({ source: 'pustakalaya-course', full: 'true', page: String(page), limit: String(limit) });
+    const response = await fetch(`${YOBOOK_BASE}/api/books?${params}`, { signal: requestSignal });
+    if (!response.ok) throw new Error(`Course source returned HTTP ${response.status}.`);
+    const { data, meta } = await response.json();
+    if (!Array.isArray(data) || !Number.isSafeInteger(meta?.total) || meta.total < 0 || meta.page !== page
+      || meta.limit !== limit || meta.pages !== Math.ceil(meta.total / limit) || meta.pages > 100
+      || data.length !== Math.min(limit, Math.max(0, meta.total - (page - 1) * limit))) {
+      throw new Error('Invalid or incomplete course source page.');
+    }
+    return { data, total: meta.total, pages: meta.pages };
+  }, signal, 15_000);
+  const first = await load(1);
+  const rows = [...first.data];
+  let partial = false;
+  for (let start = 2; start <= first.pages; start += 4) {
+    const results = await Promise.allSettled(Array.from({length: Math.min(4, first.pages - start + 1)}, (_, i) => load(start + i)));
+    signal?.throwIfAborted();
+    for (const result of results) {
+      if (result.status === 'fulfilled' && result.value.total === first.total) rows.push(...result.value.data);
+      else partial = true;
+    }
+  }
+  const books = Array.from(new Map(rows.filter(row => row && typeof row.id === 'string' && typeof row.title === 'string')
+    .map(row => [row.id, mapYoBookToBook(row)] as const)).values());
+  partial ||= books.length !== first.total;
+  if (!partial && books.length) setInCache(key, books);
+  return { books, partial };
+};
+
 export const searchYoBookBooks = async (query: string, signal?: AbortSignal): Promise<Book[]> => {
   const cacheKey = `yobook-search-${normalizeCacheKey(query)}`;
   const cached = getFromCache<Book[]>(cacheKey);

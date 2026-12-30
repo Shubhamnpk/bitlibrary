@@ -20,6 +20,8 @@ interface BookCardProps {
   searchQuery?: string;
   showProgress?: boolean;
   researchResult?: boolean;
+  /** Course shelf cards use readable document fallback and uncropped publisher covers. */
+  courseResource?: boolean;
 }
 
 const researchCoverThemes = [
@@ -80,10 +82,12 @@ const BookCard = React.memo<BookCardProps>(({
   searchQuery,
   showProgress,
   researchResult = false,
+  courseResource = false,
 }) => {
   const navigate = useNavigate();
   const { state } = useLocalUserState();
   const [showOverlay, setShowOverlay] = React.useState(false);
+  const [failedCourseCover, setFailedCourseCover] = React.useState<string | null>(null);
   const isSaved = state.savedBooks.some((entry) => entry.id === book.id);
   const savedProgress = showProgress ? readReaderEntry<{ chapterIndex?: number; totalChapters?: number }>(getPdfReaderProgressKey(book.id)) : null;
   const hasChapterProgress = typeof savedProgress?.chapterIndex === 'number';
@@ -120,12 +124,12 @@ const BookCard = React.memo<BookCardProps>(({
     : formatCompactAuthors(displayAuthors, { maxVisible: variant === 'compact' ? 1 : 2 });
   const fullAuthorText = displayAuthors.map((author) => author.name).join(', ');
   const primaryAuthor = displayAuthors[0]?.name || book.author;
-  const researchSourceLabel = book.source || 'Research';
-  const isResearchCover = RESEARCH_SOURCES.has(researchSourceLabel) || /^(arxiv|s2|pmc|epmc|openalex|crossref|datacite|yobook-research)-/.test(book.id);
+  const researchSourceLabel = courseResource ? 'Cover unavailable' : book.source || 'Research';
+  const isResearchCover = courseResource || RESEARCH_SOURCES.has(researchSourceLabel) || /^(arxiv|s2|pmc|epmc|openalex|crossref|datacite|yobook-research)-/.test(book.id);
   const researchTheme = researchCoverThemes[Math.abs(book.id.length + book.title.length) % researchCoverThemes.length];
   const researchType = book.bookshelves?.find((value) => ['Thesis', 'Report'].includes(value)) || book.category.split(',')[0] || 'Research';
-  const researchLevel = book.bookshelves?.find((value) => /bachelor|masters|m\.phil|ph\.?d/i.test(value)) || book.year || researchSourceLabel;
-  const researchMark = getInitials(researchSourceLabel === 'YoBook Research' ? book.category : researchSourceLabel);
+  const researchLevel = courseResource ? (book.grade ? 'Class ' + book.grade : '') : book.bookshelves?.find((value) => /bachelor|masters|m\.phil|ph\.?d/i.test(value)) || book.year || researchSourceLabel;
+  const researchMark = getInitials(courseResource || researchSourceLabel === 'YoBook Research' ? book.category : researchSourceLabel);
 
   // Generate a deterministic aesthetic gradient based on ID
   const gradients = [
@@ -138,7 +142,7 @@ const BookCard = React.memo<BookCardProps>(({
   const bgGradient = gradients[book.title.length % gradients.length];
 
   // Optimization: Image Proxy for better performance & WebP compression
-  const proxiedCoverUrl = book.coverUrl && /^https?:\/\//i.test(book.coverUrl)
+  const proxiedCoverUrl = courseResource ? (book.coverUrl && /^https?:\/\//i.test(book.coverUrl) && failedCourseCover !== book.coverUrl ? book.coverUrl : null) : book.coverUrl && /^https?:\/\//i.test(book.coverUrl)
     ? `https://images.weserv.nl/?url=${encodeURIComponent(book.coverUrl)}&w=300&h=450&fit=cover&output=webp`
     : book.coverUrl || null;
 
@@ -168,9 +172,10 @@ const BookCard = React.memo<BookCardProps>(({
             <img
               src={proxiedCoverUrl}
               loading="lazy"
-              className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-[3s] ease-out opacity-80 group-hover:opacity-100"
+              className={courseResource ? "w-full h-full object-contain bg-bit-panel/50" : "w-full h-full object-cover group-hover:scale-110 transition-transform duration-[3s] ease-out opacity-80 group-hover:opacity-100"}
               alt={book.title}
               onError={(e) => {
+                if (courseResource) { setFailedCourseCover(proxiedCoverUrl); return; }
                 // Fall back to the local placeholder if the cover proxy fails
                 const img = e.currentTarget;
                 if (img.dataset.fallbackApplied === 'true') return;
@@ -182,7 +187,7 @@ const BookCard = React.memo<BookCardProps>(({
           ) : (
             // Abstract Book Cover Art
             isResearchCover ? (
-              <div className={`relative h-full w-full overflow-hidden bg-gradient-to-br ${researchTheme.bg} p-4 text-left`}>
+              <div data-cover-unavailable={courseResource || undefined} className={`relative h-full w-full overflow-hidden bg-gradient-to-br ${researchTheme.bg} ${courseResource ? "p-3" : "p-4"} text-left`}>
                 <div
                   className="absolute inset-0 opacity-25"
                   style={{
@@ -197,15 +202,15 @@ const BookCard = React.memo<BookCardProps>(({
                     <div className={`rounded-md border ${researchTheme.border} bg-bit-bg/35 px-2 py-1 font-mono text-[8px] font-bold uppercase tracking-widest ${researchTheme.accent}`}>
                       {researchSourceLabel}
                     </div>
-                    <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md border ${researchTheme.border} bg-bit-bg/35 font-display text-sm font-black ${researchTheme.accent}`}>
+                    {!courseResource && <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md border ${researchTheme.border} bg-bit-bg/35 font-display text-sm font-black ${researchTheme.accent}`}>
                       {researchMark}
-                    </div>
+                    </div>}
                   </div>
                   <div className="mt-auto">
                     <div className={`mb-3 inline-flex max-w-full rounded-full px-2.5 py-1 font-mono text-[8px] font-bold uppercase tracking-widest ${researchTheme.chip}`}>
                       <span className="truncate">{researchType}</span>
                     </div>
-                    <h3 className="mb-3 line-clamp-5 font-display text-[1.05rem] font-bold leading-tight text-bit-text" title={book.title}>
+                    <h3 className={`mb-3 line-clamp-5 font-display ${courseResource ? "text-sm sm:text-base" : "text-[1.05rem]"} font-bold leading-tight text-bit-text`} title={book.title}>
                       <HighlightedText text={book.title} query={searchQuery} />
                     </h3>
                     <div className="flex items-end justify-between gap-3 border-t border-white/10 pt-3">
@@ -240,13 +245,13 @@ const BookCard = React.memo<BookCardProps>(({
             )
           )}
 
-          {/* Always show category badge */}
-          <button 
+          {/* Category is already shown in the course shelf header. */}
+          {!courseResource && <button
             onClick={(e) => { e.stopPropagation(); navigate(`/category/${encodeURIComponent(book.category)}`); }}
             className="absolute top-3 left-3 z-30 max-w-[calc(100%-4.5rem)] truncate bg-bit-panel/80 backdrop-blur-md px-2 py-0.5 rounded border border-bit-border text-[9px] uppercase tracking-wider font-mono text-bit-accent shadow-sm hover:bg-bit-accent hover:text-white hover:border-bit-accent transition-all active:scale-95"
           >
             {book.category}
-          </button>
+          </button>}
           
           <button
             onClick={(e) => { e.stopPropagation(); toggleSavedBook(book); }}
@@ -314,7 +319,7 @@ const BookCard = React.memo<BookCardProps>(({
               </span>
             </div>
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-bit-panel/60 via-transparent to-transparent opacity-60 pointer-events-none" />
+          {!courseResource && <div className="absolute inset-0 bg-gradient-to-t from-bit-panel/60 via-transparent to-transparent opacity-60 pointer-events-none" />}
         </div>
 
         {/* Content Sector */}

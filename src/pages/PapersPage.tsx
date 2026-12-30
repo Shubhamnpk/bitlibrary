@@ -3,7 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, FileText, Filter, Library, Loader2, Search, X } from 'lucide-react';
 import type { Book } from '@/types/index';
 import { HighlightedText } from '@/components/HighlightedText';
-import { PAPER_FILTERS, PAPER_KIND_LABELS, PAPER_PAGE_SIZE, emptyPaperFacets, fetchPapers, paperCollectionPath, paperImagePreview, paperQueryParams, paperReaderBook, parsePaperQuery, type PaperFacet, type PaperFilter, type PaperQuery, type PaperRecord, type PaperResponse } from '@/services/paperService';
+import { PAPER_FILTERS, PAPER_KIND_LABELS, PAPER_PAGE_SIZE, emptyPaperFacets, fetchPapers, paperCollectionPath, paperQueryParams, paperReaderBook, parsePaperQuery, type PaperFacet, type PaperFilter, type PaperQuery, type PaperRecord, type PaperResponse, type PaperSort } from '@/services/paperService';
 
 const count = (value: number) => new Intl.NumberFormat('en').format(value);
 const labels: Record<PaperFilter, string> = { collection:'Exam collection', subject: 'Subject / program', authority: 'Exam authority / institution', year: 'Exam year', kind: 'Resource type' };
@@ -11,10 +11,9 @@ const baseFilters: PaperFilter[] = ['subject', 'authority', 'year', 'kind'];
 const chipClass = (active: boolean) => `inline-flex items-center gap-2 rounded-full border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-bit-accent ${active ? 'border-bit-accent bg-bit-accent/10 text-bit-accent' : 'border-bit-border bg-bit-panel/30 text-bit-muted hover:border-bit-accent/40 hover:text-bit-text'}`;
 const actionClass = 'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-bit-border bg-bit-bg/45 px-3 py-2 text-xs font-semibold text-bit-muted transition-colors hover:border-bit-accent/40 hover:text-bit-accent focus-visible:outline focus-visible:outline-bit-accent';
 const primaryActionClass = 'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-bit-accent/35 bg-bit-accent/10 px-3 py-2 text-xs font-semibold text-bit-accent transition-colors hover:bg-bit-accent/20 focus-visible:outline focus-visible:outline-bit-accent';
-const yearLabel = (paper: PaperRecord) => paper.year ? `${paper.year}${paper.yearCalendar ? ' ' + paper.yearCalendar : ' (calendar not recorded)'}` : 'Year not recorded';
 const kindOrder = ['past', 'model', 'supplementary', 'unknown'];
 // Use a short form only when the exact acronym appears in the supplied name.
-const compactAuthority = (authority: string | null) => authority?.match(/\(([A-Z][A-Z0-9 .&-]{1,13})\)$/)?.[1] || authority || 'Not recorded';
+const compactAuthority = (authority: string | null) => authority?.match(/\(([A-Z][A-Z0-9 .&-]{1,13})\)$/)?.[1] || authority || '';
 
 const paperThemes = {
   past: {background:'from-emerald-900/40 via-bit-panel to-cyan-700/20',accent:'text-emerald-300',border:'border-emerald-400/30'},
@@ -23,15 +22,7 @@ const paperThemes = {
   unknown: {background:'from-slate-700/30 via-bit-panel to-blue-900/25',accent:'text-sky-300',border:'border-sky-400/25'},
 };
 function PaperCover({ paper }: { paper: PaperRecord }) {
-  const preview = paperImagePreview(paper);
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const theme = paperThemes[paper.kind];
-  if (preview && failedUrl !== preview.url) {
-    return <div data-paper-cover={preview.label} className="relative h-full w-full bg-bit-panel/50">
-      <img loading="lazy" decoding="async" referrerPolicy="no-referrer" src={preview.url} alt={preview.label + ': ' + paper.title} onError={() => setFailedUrl(preview.url)} className="h-full w-full object-contain transition-transform duration-500 group-hover:scale-[1.025]" />
-      <span className="absolute left-2 top-2 rounded border border-bit-border bg-bit-bg/85 px-2 py-1 text-[9px] font-mono text-bit-text">{preview.label}</span>
-    </div>;
-  }
   return <div data-paper-cover="Catalog-generated cover" className={`relative h-full w-full overflow-hidden bg-gradient-to-br ${theme.background} text-left`}>
     <div className="absolute inset-0 opacity-30" style={{backgroundImage:'linear-gradient(rgba(148,163,184,.13) 1px, transparent 1px),linear-gradient(90deg,rgba(148,163,184,.13) 1px,transparent 1px)',backgroundSize:'18px 18px'}}/>
     <div className="absolute right-[-1.75rem] top-8 h-24 w-24 rotate-12 rounded-lg border border-bit-border/60"/>
@@ -48,8 +39,8 @@ function PaperCover({ paper }: { paper: PaperRecord }) {
         <p className="mb-1 line-clamp-1 text-[9px] font-mono font-semibold uppercase tracking-wide text-bit-muted">{paper.subject || 'Question paper'}</p>
         <p className="line-clamp-4 font-display text-sm font-bold leading-tight text-bit-text sm:text-base" title={paper.title}>{paper.title}</p>
         <div className="mt-2 flex items-center justify-between gap-1.5 border-t border-bit-border/70 pt-2">
-          <span className="line-clamp-1 text-[8px] uppercase tracking-wide text-bit-muted">{compactAuthority(paper.authority)}</span>
-          <span className="shrink-0 font-mono text-[9px] font-semibold text-bit-text">{paper.year || '—'} {paper.yearCalendar || ''}</span>
+          <span className="line-clamp-1 text-[8px] uppercase tracking-wide text-bit-muted">{compactAuthority(paper.authority) || '\u00a0'}</span>
+          <span className="shrink-0 font-mono text-[9px] font-semibold text-bit-text">{paper.year || '\u00a0'} {paper.yearCalendar || ''}</span>
         </div>
         <span className="mt-2 block text-[8px] font-mono uppercase tracking-wide text-bit-muted">Catalog-generated cover</span>
       </div>
@@ -74,28 +65,27 @@ function PaperCard({ paper, query, onRead, from }: { paper: PaperRecord; query: 
       : <div className={coverClass}><PaperCover paper={paper}/></div>}
     <div className="flex min-w-0 flex-1 flex-col p-3 sm:p-3.5">
       <h3 className="mb-1 min-w-0 truncate font-display text-sm font-bold leading-5 text-bit-text group-hover:text-bit-accent" title={paper.title} aria-label={paper.title}><HighlightedText text={paper.title} query={query}/></h3>
-      <p data-paper-authority className="min-w-0 truncate text-[10px] font-mono uppercase leading-[14px] tracking-wide text-bit-muted" aria-label={authorityLabel} title={authorityLabel + (paper.authorityBasis ? ' · ' + paper.authorityBasis : '')}><HighlightedText text={compactAuthority(paper.authority)} query={query}/></p>
       <div className="mt-2 space-y-1 text-[10px] leading-tight text-bit-muted">
-        <p title={paper.subject || undefined} className="line-clamp-1">{paper.subject || 'Subject not recorded'}</p>
-        <p>{yearLabel(paper)}{paper.format ? ' · ' + paper.format : ''}</p>
+        {paper.format && <p>{paper.format}</p>}
         <span className="inline-block max-w-full rounded-full border border-bit-border bg-bit-bg/40 px-2 py-1 text-[9px] font-mono leading-tight text-bit-muted">{PAPER_KIND_LABELS[paper.kind]}</span>
       </div>
       <div className="mt-auto pt-3">
         {book ? <button type="button" className={primaryClass} onClick={() => onRead(book)}><BookOpen size={13}/> Read PDF</button>
           : primaryUrl ? <a href={primaryUrl} target="_blank" rel="noopener noreferrer" className={primaryClass}><ArrowUpRight size={13}/> {primaryLabel}</a>
-          : <span className="block rounded-md border border-bit-border px-2 py-2 text-center text-[10px] text-bit-muted">No file or source recorded</span>}
+          : <span className="block rounded-md border border-bit-border px-2 py-2 text-center text-[10px] text-bit-muted">{paper.availabilityNote ? 'Archived file unavailable' : 'No file or source recorded'}</span>}
         <div className="mt-1 flex flex-wrap justify-between gap-x-2">
           {paper.sourceUrl && (book || paper.sourceUrl !== primaryUrl) && <a className={secondaryClass} href={paper.sourceUrl} target="_blank" rel="noopener noreferrer" title="Original source"><ArrowUpRight size={12}/> Source</a>}
-          {collectionPath && <Link to={collectionPath} state={{from}} className={secondaryClass}><Library size={12}/> Collection</Link>}
+          {collectionPath && !paper.availabilityNote && <Link to={collectionPath} state={{from}} className={secondaryClass}><Library size={12}/> Collection</Link>}
         </div>
-        {(paper.publisher || paper.classification || paper.rightsNote || paper.groupCollection || (book && originalFile)) && <details className="mt-1 border-t border-bit-border/60 pt-1.5 text-[10px] leading-relaxed text-bit-muted">
+        {(paper.publisher || paper.classification || paper.rightsNote || paper.availabilityNote || paper.groupCollection || (book && originalFile)) && <details className="mt-1 border-t border-bit-border/60 pt-1.5 text-[10px] leading-relaxed text-bit-muted">
           <summary className="cursor-pointer py-1 hover:text-bit-accent">Paper details</summary>
           <p className="break-words font-semibold text-bit-text">{paper.title}</p>
-          <p className="break-words">Exam authority: {authorityLabel}</p>
+          {paper.authority && <p className="break-words">Exam authority: {authorityLabel}</p>}
           {paper.groupCollection && <p className="break-words">{paper.groupCollection}{paper.groupTitle && paper.groupTitle !== paper.groupCollection ? ' · ' + paper.groupTitle : ''}</p>}
           {paper.publisher && <p className="break-words">Archive: {paper.publisher}</p>}
           {paper.classification && <p className="break-words">{paper.classification}</p>}
           {paper.rightsNote && <p className="break-words italic">{paper.rightsNote}</p>}
+          {paper.availabilityNote && <p className="break-words">{paper.availabilityNote}</p>}
           {book && originalFile && <a href={paper.readUrl!} target="_blank" rel="noopener noreferrer" className={secondaryClass}><ArrowUpRight size={12}/> Original PDF</a>}
         </details>}
       </div>
@@ -103,14 +93,14 @@ function PaperCard({ paper, query, onRead, from }: { paper: PaperRecord; query: 
   </article>;
 }
 
-function FacetSelect({ field, options, value, onChange }: { field: PaperFilter; options: PaperFacet[]; value: string; onChange: (value: string) => void }) {
+function FacetSelect({ field, options, value, onChange, showCounts }: { field: PaperFilter; options: PaperFacet[]; value: string; onChange: (value: string) => void; showCounts: boolean }) {
   const hasValue = options.some(option => option.value === value);
   return <label className="block min-w-0">
     <span className="mb-1.5 block text-[10px] font-mono font-semibold uppercase tracking-[0.15em] text-bit-muted">{labels[field]}</span>
     <select aria-label={labels[field]} data-paper-filter={field} value={value} onChange={event => onChange(event.target.value)} className="min-h-11 w-full rounded-lg border border-bit-border bg-bit-bg px-3 py-2 text-sm text-bit-text outline-none focus:border-bit-accent">
       <option value="">All {field === 'collection' ? 'collections' : field === 'authority' ? 'institutions' : field === 'kind' ? 'types' : field === 'year' ? 'years' : 'subjects'}</option>
       {value && !hasValue && <option value={value}>{value === '__unknown__' ? 'Not recorded' : value}</option>}
-      {options.map(option => <option key={option.value} value={option.value}>{option.label} ({count(option.count)})</option>)}
+      {options.filter(option => option.value !== '__unknown__' || option.value === value).map(option => <option key={option.value} value={option.value}>{option.label}{showCounts ? ` (${count(option.count)})` : ''}</option>)}
     </select>
   </label>;
 }
@@ -197,7 +187,8 @@ const PapersPage: React.FC<{ onRead: (book: Book) => void }> = ({ onRead }) => {
   const subjectCount = facets.subject.filter(option => option.value !== '__unknown__').length;
   const catalogTotal = result?.meta.catalogTotal ?? facets.kind.reduce((sum, option) => sum + option.count, 0);
   const pastCount = facets.kind.find(option => option.value === 'past')?.count || 0;
-  const subjectShortcuts = [...facets.subject].filter(facet => facet.value !== '__unknown__').sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)).slice(0, 6);
+  const subjectShortcuts = [...(result?.meta.facetScope === 'filtered' ? result.facets.subject : [])].filter(facet => facet.value !== '__unknown__' && (!selected.subject || selected.subject === facet.value)).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)).slice(0, 6);
+  const contextualCounts = result?.meta.facetScope === 'filtered';
   const kindFacets = [...facets.kind].sort((a,b) => kindOrder.indexOf(a.value) - kindOrder.indexOf(b.value));
   const displayYearFacets = [...facets.year].sort((a,b) => {
     if (a.value === '__unknown__') return 1;
@@ -221,7 +212,7 @@ const PapersPage: React.FC<{ onRead: (book: Book) => void }> = ({ onRead }) => {
     setSelection({page:next}, false);
     resultsHeading.current?.scrollIntoView({block:'start'});
   };
-  const statCards = [['Catalog resources', catalogTotal], ['Past exams', pastCount], ['Subjects / programs', subjectCount]] as const;
+  const statCards = [['Catalog resources', catalogTotal], ['Past exams', resultsView && !contextualCounts ? null : pastCount], ['Subjects / programs', resultsView && !contextualCounts ? null : subjectCount]] as const;
 
   return <div className="animate-fade-in pb-12 pt-2 md:pt-10" data-papers-page>
     <section className="mb-4 border-b border-bit-border pb-3 md:mb-8 md:pb-8">
@@ -233,11 +224,16 @@ const PapersPage: React.FC<{ onRead: (book: Book) => void }> = ({ onRead }) => {
         </div>
         <div className="grid grid-cols-3 gap-2 text-center lg:min-w-[26rem]">
           {statCards.map(([label,value]) => <div key={label} className="flex min-w-0 flex-col justify-center rounded-lg border border-bit-border bg-bit-panel/35 px-2 py-2 sm:px-4 sm:py-3">
-            <p className="font-display text-lg font-bold text-bit-text sm:text-2xl">{catalogTotal || result ? count(value) : '—'}</p>
+            <p className="font-display text-lg font-bold text-bit-text sm:text-2xl">{(catalogTotal || result) && value !== null ? count(value) : '—'}</p>
             <p className="mt-1 text-[9px] font-mono uppercase tracking-wide text-bit-muted">{label}</p>
           </div>)}
         </div>
       </div>
+      {resultsView && <div className="mt-5 flex flex-wrap items-center gap-3">
+      <button type="button" onClick={clear} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-bit-border px-3 py-2 text-xs font-bold text-bit-muted hover:text-bit-accent focus-visible:outline focus-visible:outline-bit-accent"><ChevronLeft size={15}/> All categories</button>
+      <h2 className="min-w-0 break-words font-display text-xl font-semibold text-bit-text">{collectionLabel || (!query && authorityCategory) || (query ? 'Search all papers' : 'All papers')}</h2>
+      {(selected.collection || selected.authority) && <button type="button" onClick={()=>setSelection({collection:'',authority:'',browse:'all'},false)} className="ml-auto text-xs font-semibold text-bit-accent hover:underline">Search across all papers</button>}
+    </div>}
       <form onSubmit={submit} role="search" className="mt-4 flex gap-2 rounded-xl sm:mt-6 border border-bit-border bg-bit-panel/30 p-2 sm:gap-3 sm:p-3">
         <div className="relative min-w-0 flex-1">
           <Search size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-bit-muted" />
@@ -247,9 +243,9 @@ const PapersPage: React.FC<{ onRead: (book: Book) => void }> = ({ onRead }) => {
         <button className="inline-flex min-w-12 items-center justify-center gap-2 rounded-lg bg-bit-accent px-3 text-xs font-bold text-white hover:opacity-90 sm:px-5" type="submit">{loading ? <Loader2 size={16} className="animate-spin"/> : <Search size={16} />} <span className="hidden sm:inline">Search</span><span className="sr-only sm:hidden">Search</span></button>
       </form>
       {resultsView && subjectShortcuts.length > 0 && <div className="mt-4 hidden sm:block">
-        <p className="mb-2 text-[10px] font-mono font-bold uppercase tracking-widest text-bit-muted">Most indexed subjects</p>
+        <p className="mb-2 text-[10px] font-mono font-bold uppercase tracking-widest text-bit-muted">{selected.collection || selected.authority ? 'Subjects in this collection' : 'Subjects in these results'}</p>
         <div className="flex flex-wrap gap-2">
-          {subjectShortcuts.map(facet => <button type="button" key={facet.value} aria-pressed={selected.subject === facet.value} onClick={() => setSelection({subject:selected.subject === facet.value ? '' : facet.value})} className={chipClass(selected.subject === facet.value)}>{facet.label}<span className="font-mono text-[10px] opacity-80">{count(facet.count)}</span></button>)}
+          {subjectShortcuts.map(facet => <button type="button" key={facet.value} aria-pressed={selected.subject === facet.value} onClick={() => setSelection({subject:selected.subject === facet.value ? '' : facet.value})} className={chipClass(selected.subject === facet.value)}>{facet.label}<span className="font-mono text-[10px] opacity-80">{contextualCounts ? count(facet.count) : ''}</span></button>)}
         </div>
       </div>}
     </section>
@@ -277,14 +273,9 @@ const PapersPage: React.FC<{ onRead: (book: Book) => void }> = ({ onRead }) => {
       {categoryFacets.length > 12 && <button type="button" className={actionClass+' mt-5'} onClick={()=>setShowAllCategories(value=>!value)}>{showAllCategories ? 'Show fewer categories' : `Show all ${count(categoryFacets.length)} categories`}</button>}
       <p className="mt-5 text-xs leading-relaxed text-bit-muted">The archive is updated by YoBook. Browse all papers to include resources that do not have recorded category metadata.</p>
     </section> : <>
-    <div className="mb-4 flex flex-wrap items-center gap-3">
-      <button type="button" onClick={clear} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-bit-border px-3 py-2 text-xs font-bold text-bit-muted hover:text-bit-accent focus-visible:outline focus-visible:outline-bit-accent"><ChevronLeft size={15}/> All categories</button>
-      <span className="min-w-0 break-words text-xs text-bit-muted">{collectionLabel || (!query && authorityCategory) || (query ? 'Search all papers' : 'All papers')}</span>
-      {(selected.collection || selected.authority) && <button type="button" onClick={()=>setSelection({collection:'',authority:'',browse:'all'},false)} className="ml-auto text-xs font-semibold text-bit-accent hover:underline">Search across all papers</button>}
-    </div>
     <div className="mb-3 flex flex-wrap gap-1.5 sm:mb-5 sm:gap-2" aria-label="Paper classification">
       <button type="button" aria-pressed={!selected.kind} className={chipClass(!selected.kind)} onClick={() => setSelection({kind:''})}>All resources</button>
-      {kindFacets.map(facet => <button type="button" key={facet.value} aria-pressed={selected.kind === facet.value} onClick={() => setSelection({kind:selected.kind === facet.value ? '' : facet.value})} className={chipClass(selected.kind === facet.value)}>{PAPER_KIND_LABELS[facet.value as keyof typeof PAPER_KIND_LABELS] || facet.label}<span className="font-mono text-[10px] opacity-80">{count(facet.count)}</span></button>)}
+      {kindFacets.map(facet => <button type="button" key={facet.value} aria-pressed={selected.kind === facet.value} onClick={() => setSelection({kind:selected.kind === facet.value ? '' : facet.value})} className={chipClass(selected.kind === facet.value)}>{PAPER_KIND_LABELS[facet.value as keyof typeof PAPER_KIND_LABELS] || facet.label}<span className="font-mono text-[10px] opacity-80">{contextualCounts ? count(facet.count) : ''}</span></button>)}
     </div>
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_17.5rem]">
       <aside className="min-w-0 rounded-xl border border-bit-border bg-bit-panel/35 p-4 lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1" aria-label="Papers filters">
@@ -294,19 +285,27 @@ const PapersPage: React.FC<{ onRead: (book: Book) => void }> = ({ onRead }) => {
           {activeFilters.some(field=>field!=='collection') && <button type="button" onClick={resetFilters} className="min-h-9 text-xs font-semibold text-bit-accent hover:underline">Reset filters</button>}
         </div>
         <div id="paper-filter-fields" className={`mt-4 space-y-4 ${mobileFilters ? 'block' : 'hidden'} lg:block`}>
-          {filters.map(field => <FacetSelect key={field} field={field} options={field === 'year' ? displayYearFacets : facets[field]} value={selected[field]} onChange={value => setSelection({[field]:value})} />)}
-          <p className="border-t border-bit-border pt-3 text-[11px] leading-relaxed text-bit-muted">Counts describe the full catalog. You can combine filters; missing metadata is marked as not recorded. BS and AD years are kept separate.</p>
+          {filters.map(field => <FacetSelect key={field} field={field} options={field === 'year' ? displayYearFacets : facets[field]} value={selected[field]} showCounts={contextualCounts} onChange={value => setSelection({[field]:value})} />)}
+          <label className="block min-w-0">
+            <span className="mb-1.5 block text-[10px] font-mono font-semibold uppercase tracking-[0.15em] text-bit-muted">Sorting</span>
+            <select aria-label="Sorting" value={selected.sort} onChange={event => setSelection({sort: event.target.value as PaperSort})} disabled={!result?.meta.sort} className="min-h-11 w-full rounded-lg border border-bit-border bg-bit-bg px-3 py-2 text-sm text-bit-text outline-none focus:border-bit-accent disabled:opacity-60">
+              <option value="latest">Newest first</option><option value="oldest">Oldest first</option><option value="title">Title A–Z</option>
+            </select>
+            {result && !result.meta.sort && <p className="mt-1 text-[10px] text-bit-muted">Sorting unavailable on this catalog version.</p>}
+          </label>
+          <p className="border-t border-bit-border pt-3 text-[11px] leading-relaxed text-bit-muted">{contextualCounts ? 'Counts reflect your search and other selected filters.' : 'Combine filters to narrow your results.'} BS and AD year labels remain separate.</p>
           <a href="https://yobook-api.vercel.app" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-bit-accent hover:underline">Catalog provided by YoBook <ArrowUpRight size={13}/></a>
         </div>
       </aside>
 
       <section aria-label="Paper results" className="min-w-0 lg:col-start-1 lg:row-start-1">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-          <h2 ref={resultsHeading} className="scroll-mt-24 font-display text-xl font-semibold text-bit-text">{query ? 'Search results' : collectionLabel || authorityCategory || 'All papers'}</h2>
+          <h2 ref={resultsHeading} className="sr-only">Paper results</h2>
           <p role="status" aria-live="polite" className="text-xs text-bit-muted">{loading ? 'Loading papers…' : error ? 'Catalog unavailable' : result ? `${count(result.meta.total)} matching ${result.meta.total === 1 ? 'resource' : 'resources'} · ${count(result.meta.catalogTotal)} indexed` : ''}</p>
         </div>
-        {activeFilters.length > 0 && <div className="mb-4 flex flex-wrap gap-1.5" aria-label="Active paper filters">
-          {activeFilters.map(field => <button className={chipClass(true)} type="button" key={field} onClick={() => setSelection({[field]:''})} aria-label={`Remove ${labels[field]} filter`}>{facets[field].find(option => option.value === selected[field])?.label || selected[field]} <X size={13}/></button>)}
+        {Boolean(result?.meta.heldTotal) && <p className="mb-3 text-xs text-bit-muted">{count(result!.meta.heldTotal!)} archived resources temporarily hidden while their links are verified.</p>}
+        {activeFilters.some(field => field !== 'collection' && field !== 'kind') && <div className="mb-4 flex flex-wrap gap-1.5" aria-label="Active paper filters">
+          {activeFilters.filter(field => field !== 'collection' && field !== 'kind').map(field => <button className={chipClass(true)} type="button" key={field} onClick={() => setSelection({[field]:''})} aria-label={`Remove ${labels[field]} filter`}>{facets[field].find(option => option.value === selected[field])?.label || selected[field]} <X size={13}/></button>)}
         </div>}
         {loading ? <div role="status" className="bit-card-grid" aria-label="Loading paper cards">
           {Array.from({length:6}, (_, index) => <div key={index} className="min-w-0 animate-pulse rounded-xl border border-bit-border bg-bit-panel/40 p-4"><div className="mb-4 aspect-[4/5] w-full rounded bg-bit-border"/><div className="mb-2 h-4 w-4/5 rounded bg-bit-border"/><div className="h-3 w-3/5 rounded bg-bit-border"/></div>)}
@@ -321,7 +320,7 @@ const PapersPage: React.FC<{ onRead: (book: Book) => void }> = ({ onRead }) => {
           <nav aria-label="Paper catalog pagination" className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-bit-border bg-bit-panel/30 p-3">
             <div className="text-xs leading-relaxed text-bit-muted">
               <p>Showing {count((result.meta.page - 1) * PAPER_PAGE_SIZE + 1)}–{count(Math.min(result.meta.page * PAPER_PAGE_SIZE, result.meta.total))} of {count(result.meta.total)}</p>
-              <p>Catalog order · past exams first</p>
+              <p>{result.meta.sort === 'latest' ? 'Latest recorded dates first · undated last' : result.meta.sort === 'oldest' ? 'Oldest recorded dates first · undated last' : result.meta.sort === 'title' ? 'Title A–Z' : 'Catalog order'}</p>
             </div>
             <div className="flex items-center gap-2">
               <button type="button" aria-label="Previous paper page" onClick={() => changePage(page - 1)} disabled={page <= 1} className={actionClass + ' disabled:opacity-40 disabled:cursor-not-allowed'}><ChevronLeft size={15}/><span className="hidden sm:inline">Previous</span></button>

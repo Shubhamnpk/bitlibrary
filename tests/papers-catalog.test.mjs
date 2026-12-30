@@ -91,3 +91,29 @@ test('Collection links preserve exact category, omit client browse state and old
     await assert.rejects(service.fetchPapers(selection,new AbortController().signal),/unrelated/);
   } finally {globalThis.fetch=old}
 });
+
+test('Latest global order and contextual facet counts are requested and retained when supported',()=>{
+  const query=service.parsePaperQuery(new URLSearchParams({collection:'Lok Sewa Preparation'}));
+  const url=new URL(service.papersApiUrl(query));
+  assert.equal(url.searchParams.get('sort'),'latest');
+  assert.equal(url.searchParams.get('facetScope'),'filtered');
+  const sample=response([{...entry,groupCollection:'Lok Sewa Preparation',availabilityNote:'Archived PDF returned HTTP 404'}]);
+  sample.meta.sort='latest'; sample.meta.facetScope='filtered';
+  const parsed=service.parsePaperResponse(sample,1);
+  assert.equal(parsed.meta.sort,'latest');
+  assert.equal(parsed.meta.facetScope,'filtered');
+  assert.equal(parsed.data[0].availabilityNote,'Archived PDF returned HTTP 404');
+  assert.equal(service.parsePaperResponse(response(),1).meta.facetScope,undefined);
+});
+
+test('Sorting persists in URL, default newest, invalid values guarded',()=>{
+  for(const sort of ['latest','oldest','title']){
+    const query=service.parsePaperQuery(new URLSearchParams({sort,collection:'Health Loksewa'}));
+    assert.equal(query.sort,sort);
+    assert.equal(new URL(service.papersApiUrl(query)).searchParams.get('sort'),sort);
+    assert.deepEqual(service.parsePaperQuery(service.paperQueryParams(query)),query);
+    const sample=response(); sample.meta.sort=sort;
+    assert.equal(service.parsePaperResponse(sample,1).meta.sort,sort);
+  }
+  assert.equal(service.parsePaperQuery(new URLSearchParams({sort:'invalid'})).sort,'latest');
+});

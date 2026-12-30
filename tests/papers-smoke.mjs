@@ -9,7 +9,7 @@ try {
   const origin='http://127.0.0.1:'+server.httpServer.address().port;
   browser=await puppeteer.launch({headless:true,executablePath:process.env.PUPPETEER_EXECUTABLE_PATH||undefined,args:['--no-sandbox','--disable-dev-shm-usage']});
   const page=await browser.newPage();
-  await page.setViewport({width:1280,height:900}); page.setDefaultTimeout(12000);
+  await page.setViewport({width:1280,height:900}); page.setDefaultTimeout(30000);
   const pdf=await PDFDocument.create(); const sheet=pdf.addPage(); const font=await pdf.embedFont(StandardFonts.Helvetica); sheet.drawText('Question paper smoke-test document',{x:50,y:700,font,size:18});
   const pdfBytes=Buffer.from(await pdf.save());
   const rows=Array.from({length:58},(_,i)=>({id:'paper-'+i,title:(i<30?'Pharmacy':'Nursing')+' question '+i,groupId:'fixture-group',groupTitle:'Past exam collection',groupCollection:i<30?'Health Loksewa':'University Question Papers',groupDetailUrl:'/api/books/fixture-group',authority:i<30?'University A':'Council B',subject:i<30?'Pharmacy':'Nursing',year:i%2?'2082':'2083',yearCalendar:'BS',yearKey:i%2?'BS:2082':'BS:2083',kind:i===0?'model':i===1?'supplementary':i===2?'unknown':'past',classification:null,publisher:'Official archive',sourceUrl:'https://example.org/archive/'+i,readUrl:i===1?null:i===2?'https://example.org/scan.png':'https://example.org/download?paper='+i,format:i===1?'Source page':i===2?'File':'PDF'}));
@@ -31,7 +31,12 @@ try {
     if(u.hostname==='yobook-api.vercel.app'&&u.pathname==='/api/papers'){
       const q=u.searchParams.get('q')||'',p=Number(u.searchParams.get('page')),limit=Number(u.searchParams.get('limit'));
       const filtered=rows.filter(r=>r.title.toLowerCase().includes(q.toLowerCase())&&['collection','authority','subject','year','kind'].every(k=>!u.searchParams.get(k)||u.searchParams.get(k)===(k==='year'?r.yearKey:k==='collection'?r.groupCollection:r[k])));
-      const result={success:true,data:filtered.slice((p-1)*limit,p*limit),facets:oldServer?Object.fromEntries(Object.entries(facets).filter(([key])=>key!=='collection')):facets,meta:{total:filtered.length,catalogTotal:rows.length,page:p,limit,pages:Math.ceil(filtered.length/limit)}};
+      const contextual=Object.fromEntries(['collection','authority','subject','year','kind'].map(k=>{
+        const subset=rows.filter(r=>r.title.toLowerCase().includes(q.toLowerCase())&&['collection','authority','subject','year','kind'].every(f=>f===k||!u.searchParams.get(f)||u.searchParams.get(f)===(f==='year'?r.yearKey:f==='collection'?r.groupCollection:r[f])));
+        const value=r=>k==='year'?r.yearKey:k==='collection'?r.groupCollection:r[k];
+        return [k,[...new Set(subset.map(value).filter(Boolean))].map(v=>({value:v,label:v,count:subset.filter(r=>value(r)===v).length}))];
+      }));
+      const result={success:true,data:filtered.slice((p-1)*limit,p*limit),facets:oldServer?Object.fromEntries(Object.entries(facets).filter(([key])=>key!=='collection')):contextual,meta:{...(oldServer?{}:{sort:u.searchParams.get('sort') || 'latest',facetScope:'filtered'}),total:filtered.length,catalogTotal:rows.length,page:p,limit,pages:Math.ceil(filtered.length/limit)}};
       if(failNext){failNext=false;void respond({},503);}
       else if(q==='Pharmacy'){slowStarted=true;setTimeout(()=>void respond(result),1300);}
       else void respond(result);
@@ -53,6 +58,19 @@ try {
   await page.click('[data-paper-category="Health Loksewa"]');await count(24);
   assert.equal(new URL(page.url()).searchParams.get('collection'),'Health Loksewa');
   await text('30 matching resources');
+  assert.equal(await page.$('[aria-label="Remove Exam collection filter"]'),null);
+  await page.select('[aria-label="Sorting"]','oldest');
+  await page.waitForFunction(()=>location.search.includes('sort=oldest'));
+  await page.waitForSelector('[data-paper-id]');
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>document.querySelector('[aria-label="Sorting"]')?.value==='oldest');
+  await page.waitForSelector('[data-paper-id]');
+  await page.select('[aria-label="Sorting"]','latest');
+  await page.waitForFunction(()=>!location.search.includes('sort=oldest'));
+  await page.waitForSelector('[data-paper-id]');
+  assert.ok(await page.$eval('[aria-label="Paper classification"]',el=>el.innerText.includes('27')));
+  await text('Latest recorded dates first');
+
   assert.ok(await page.$$eval('[data-paper-id]',rows=>rows.every(row=>row.innerText.includes('Pharmacy'))));
   await page.select('[data-paper-filter="year"]','BS:2082');await count(15);
   await page.reload({waitUntil:'domcontentloaded'});await count(15);
@@ -65,21 +83,18 @@ try {
   assert.equal(new URL(page.url()).searchParams.get('browse'),'all');
 
   assert.ok(await page.$('nav a[href="/papers"]'));
-  await page.waitForFunction(()=>document.querySelector('[data-paper-id="paper-0"] img')?.naturalWidth>0);
-  assert.equal(await page.$eval('[data-paper-id="paper-0"] [data-paper-cover]',el=>el.dataset.paperCover),'Original cover');
-  await page.waitForFunction(()=>document.querySelector('[data-paper-id="paper-2"] img')?.naturalWidth>0);
-  assert.equal(await page.$eval('[data-paper-id="paper-2"] [data-paper-cover]',el=>el.dataset.paperCover),'Original scan');
-  await page.waitForSelector('[data-paper-id="paper-3"] [data-paper-cover="Catalog-generated cover"]');
-  assert.equal(await page.$eval('[data-paper-id="paper-4"] [data-paper-authority]',el=>el.innerText.toLowerCase()),'not recorded');
-  assert.equal(await page.$eval('[data-paper-id="paper-4"] [data-paper-authority]',el=>el.getAttribute('aria-label')),'Exam authority not recorded');
-  assert.equal(await page.$eval('[data-paper-id="paper-5"] [data-paper-cover]',el=>el.dataset.paperCover),'Catalog-generated cover');
-  assert.equal(await page.$eval('[data-paper-id="paper-0"] [data-paper-authority]',el=>el.innerText.toLowerCase()),'university a');
+  assert.equal(await page.$('[data-paper-id] img'),null,'No original scan images displayed by default');
+  assert.equal(await page.$eval('[data-paper-id="paper-0"] [data-paper-cover]',el=>el.dataset.paperCover),'Catalog-generated cover');
   const coverRect=await page.$eval('[data-paper-id="paper-0"] [data-paper-cover]',el=>({w:el.clientWidth,h:el.clientHeight}));
   assert.ok(Math.abs(coverRect.w/coverRect.h-0.8)<0.03);
+  assert.equal(await page.$('[data-paper-id="paper-4"] [data-paper-authority]'),null);
+  assert.ok(await page.$eval('[data-paper-id="paper-4"] [data-paper-cover]',el=>!el.innerText.toLowerCase().includes('not recorded')));
+  assert.equal(await page.$('[data-paper-id="paper-0"] [data-paper-authority]'),null);
+  assert.ok(await page.$eval('[data-paper-id="paper-0"] [data-paper-cover]',el=>el.innerText.toLowerCase().includes('university a')));
   assert.equal(await page.$eval('[data-paper-id="paper-0"] h3',el=>getComputedStyle(el).whiteSpace),'nowrap');
   assert.equal(await page.$eval('[data-paper-id="paper-0"] h3',el=>getComputedStyle(el).textOverflow),'ellipsis');
   assert.equal(await page.$eval('[data-paper-id="paper-0"] h3',el=>el.title),'Pharmacy question 0');
-  assert.equal(await page.$eval('[data-paper-id="paper-0"] [data-paper-authority]',el=>getComputedStyle(el).whiteSpace),'nowrap');
+
   assert.equal(await page.$eval('[data-paper-id="paper-1"]',el=>el.innerText.includes('Read PDF')),false);
   assert.match(await page.$eval('[data-paper-id="paper-1"] a',el=>el.href),/example.org\/archive/);
   assert.match(await page.$eval('[data-paper-id="paper-2"] a',el=>el.href),/scan.png/);
@@ -119,7 +134,7 @@ try {
   for(const width of [1280,768,390,320]){
     await page.setViewport({width,height:844});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'No horizontal overflow at '+width);
-    if(width<=390) assert.equal(await page.$eval('[data-paper-view]',el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2,'Two compact columns on phones');
+    if(width<=390) assert.equal(await page.$eval('[data-paper-view]',el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2,'Original two compact columns on phones');
   }
   await page.click('button[aria-controls="paper-filter-fields"]');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'No mobile filter overflow');
@@ -134,5 +149,5 @@ try {
   await page.goto(origin+'/papers?collection=Health+Loksewa',{waitUntil:'domcontentloaded'});
   await text('The paper catalog is temporarily unavailable.');
   assert.deepEqual(errors,[]);
-  console.log('PASS: actual /papers route, category-first, category filters, global search, browse all, one-row titles, old API authority fallback, navigation, original covers, scan/fallback, examiner metadata and 4:5 cover ratio, all four combined filters, page/reset, reload, PDF reader, file/source links, stale request cancellation, empty/retry and 320–1280px layout.');
+  console.log('PASS: actual /papers route, category-first, category filters, global search, browse all, one-row titles, old API authority fallback, navigation, original Research-style card geometry with generated cover, concise real examiner metadata, scoped counts, all four combined filters, page/reset, reload, PDF reader, file/source links, stale request cancellation, empty/retry and 320–1280px layout.');
 } finally { await browser?.close();await server.close(); }

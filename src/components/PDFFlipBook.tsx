@@ -1464,6 +1464,18 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
   const [isPageSliderActive, setIsPageSliderActive] = useState(false);
   const [sliderPage, setSliderPage] = useState<number | null>(null);
   const sliderDraggingRef = useRef(false);
+  // The drag preview and the committed seek are separate: Turn.js reports
+  // the new spread only after its animation, so keep the request visible.
+  const [pendingSliderPage, setPendingSliderPage] = useState<number | null>(null);
+  const pendingSliderPageRef = useRef<number | null>(null);
+  const sliderSeekTimerRef = useRef<number | undefined>(undefined);
+  const clearSliderSeek = useCallback(() => {
+    window.clearTimeout(sliderSeekTimerRef.current);
+    sliderSeekTimerRef.current = undefined;
+    pendingSliderPageRef.current = null;
+    setPendingSliderPage(null);
+  }, []);
+  useEffect(() => () => window.clearTimeout(sliderSeekTimerRef.current), []);
   const [pageJumpValue, setPageJumpValue] = useState<string | null>(null);
   const [wheelMode, setWheelMode] = useState<'zoom' | 'navigate'>(() => {
     try { return localStorage.getItem('bitlibrary-pdf-wheel-mode') === 'navigate' ? 'navigate' : 'zoom'; } catch { return 'zoom'; }
@@ -2266,6 +2278,10 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
     let lastProgressAt = Date.now();
     const savedState = readPdfStudyState(pdfUrl);
     const pageToRestore = savedState.lastPage || 1;
+    clearSliderSeek();
+    sliderDraggingRef.current = false;
+    setSliderPage(null);
+    setIsPageSliderActive(false);
     setDocument(null);
     setLoading(true);
     setError(null);
@@ -2355,7 +2371,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
       window.clearTimeout(retryTimer);
       if (activeTask) void activeTask.destroy().catch(() => {});
     };
-  }, [pdfUrl, pdfLoadAttempt, preferFullDocumentLoad, proxiedPdfUrl]);
+  }, [clearSliderSeek, pdfUrl, pdfLoadAttempt, preferFullDocumentLoad, proxiedPdfUrl]);
 
   const activePdfSearchMatch = pdfSearchMatches[searchRequest?.activeIndex ?? 0] ?? null;
 
@@ -2521,10 +2537,15 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
         turnCorners: 'bl,br',
         pages: document.numPages,
         when: {
-          turned: (_event: unknown, page: number) => {
-            const nextPage = normalizePageNumber(page, document.numPages, currentPageRef.current);
+          turned: (_event: unknown, page: number, view: number[]) => {
+            const pending = pendingSliderPageRef.current;
+            // A double-page spread may report its left page even if the
+            // requested right page is visible. Honor that visible target.
+            const settled = pending !== null && (page === pending || view?.includes(pending));
+            const nextPage = normalizePageNumber(settled ? pending : page, document.numPages, currentPageRef.current);
             currentPageRef.current = nextPage;
             setCurrentPage(nextPage);
+            if (settled) clearSliderSeek();
             if (suppressNextSoundRef.current) {
               suppressNextSoundRef.current = false;
               return;
@@ -2540,7 +2561,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
       return;
     }
 
-  }, [dimensions.height, dimensions.width, document, readerDisplay]);
+  }, [clearSliderSeek, dimensions.height, dimensions.width, document, readerDisplay]);
 
   const canZoomOut = zoom > 1;
   const canZoomIn = zoom < MAX_PDF_ZOOM;
@@ -2557,7 +2578,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
   const pageRenderWidth = readerDisplay === 'double' ? effectiveDimensions.width / 2 : effectiveDimensions.width;
   const pageRenderHeight = effectiveDimensions.height;
   const shouldCenterZoomedReader = isZoomed && readerDisplay === 'single';
-  const displayedSliderPage = sliderPage ?? currentPage;
+  const displayedSliderPage = sliderPage ?? pendingSliderPage ?? currentPage;
   const pageSliderProgress = pageCount > 1 ? ((displayedSliderPage - 1) / (pageCount - 1)) * 100 : 0;
   const isLightReaderBackground = backgroundPreset === 'paper';
   const navButtonToneClass = isLightReaderBackground
@@ -2600,6 +2621,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
   }, [zoom, readerDisplay, effectiveDimensions.width, effectiveDimensions.height]);
 
   const goPrevious = useCallback(() => {
+    clearSliderSeek();
     const currentSafePage = normalizePageNumber(currentPageRef.current, pageCount);
 
     if (currentSafePage <= 1 && onPreviousBoundary) {
@@ -2621,9 +2643,10 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
       console.warn('[PDF Turn.js] Previous page skipped:', turnError);
       setTurnFallbackMode(true);
     }
-  }, [getBook, onPreviousBoundary, pageCount, readerDisplay]);
+  }, [clearSliderSeek, getBook, onPreviousBoundary, pageCount, readerDisplay]);
 
   const goNext = useCallback(() => {
+    clearSliderSeek();
     const currentSafePage = normalizePageNumber(currentPageRef.current, pageCount);
 
     if (currentSafePage >= pageCount && onNextBoundary) {
@@ -2645,7 +2668,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
       console.warn('[PDF Turn.js] Next page skipped:', turnError);
       setTurnFallbackMode(true);
     }
-  }, [getBook, onNextBoundary, pageCount, readerDisplay]);
+  }, [clearSliderSeek, getBook, onNextBoundary, pageCount, readerDisplay]);
 
   useEffect(() => {
     if (!pdfSpeechAdvancePending) return;
@@ -2654,26 +2677,38 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
     goNext();
   }, [goNext, pdfSpeechAdvancePending]);
 
-  const goToPage = useCallback((page: number) => {
+  const goToPage = useCallback((page: number, sliderSeek = false) => {
     const safePage = normalizePageNumber(page, pageCount);
-    if (safePage === normalizePageNumber(currentPageRef.current, pageCount)) return;
+    if (!sliderSeek) clearSliderSeek();
+    if (safePage < 1 || safePage > pageCount) return false;
 
     if (readerDisplay === 'single') {
-      if (safePage < 1 || safePage > pageCount) return;
+      currentPageRef.current = safePage;
       setCurrentPage(safePage);
-      return;
+      return false;
     }
 
     const book = getBook();
-    if (!book || safePage < 1 || safePage > pageCount) return;
+    if (!book) return false;
 
     try {
+      // During an animation currentPageRef is still the old spread. Use
+      // Turn.js's own target to allow a rapid seek back to that old page.
+      if (Number(book.turn('page')) === safePage && !book.turn('animating')) {
+        currentPageRef.current = safePage;
+        setCurrentPage(safePage);
+        return false;
+      }
       book.turn('page', safePage);
+      return true;
     } catch (turnError) {
       console.warn('[PDF Turn.js] Page jump skipped:', turnError);
+      currentPageRef.current = safePage;
+      setCurrentPage(safePage);
       setTurnFallbackMode(true);
+      return false;
     }
-  }, [getBook, pageCount, readerDisplay]);
+  }, [clearSliderSeek, getBook, pageCount, readerDisplay]);
 
   const lastProcessedNavRequestRef = useRef(searchRequest?.navRequest ?? 0);
 
@@ -2688,18 +2723,31 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
     }
   }, [activePdfSearchMatch, goToPage, pageCount, pdfSearchLoading, searchRequest?.navRequest]);
 
+  const seekFromSlider = useCallback((page: number) => {
+    clearSliderSeek();
+    if (pageCount < 1) return;
+    const target = normalizePageNumber(page, pageCount);
+    pendingSliderPageRef.current = target;
+    setPendingSliderPage(target);
+    // Start before calling Turn.js in case it completes synchronously.
+    sliderSeekTimerRef.current = window.setTimeout(clearSliderSeek, 3000);
+    if (!goToPage(target, true)) clearSliderSeek();
+  }, [clearSliderSeek, goToPage, pageCount]);
+
   const handlePageSliderChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const next = Number(event.currentTarget.value);
     if (sliderDraggingRef.current) setSliderPage(next);
-    else goToPage(next);
-  }, [goToPage]);
+    else seekFromSlider(next);
+  }, [seekFromSlider]);
 
   const finishPageSlider = useCallback((page: number, commit = true) => {
-    if (sliderDraggingRef.current && commit) goToPage(page);
+    // Blur following pointerup must not clear the committed seek.
+    if (!sliderDraggingRef.current) return;
     sliderDraggingRef.current = false;
+    if (commit) seekFromSlider(page);
     setIsPageSliderActive(false);
     setSliderPage(null);
-  }, [goToPage]);
+  }, [seekFromSlider]);
 
   const toggleSavedPage = useCallback((page: number) => {
     setStudyState((current) => {

@@ -8,7 +8,7 @@ export type PaperKind = 'past' | 'model' | 'supplementary' | 'unknown';
 export const PAPER_KIND_LABELS: Record<PaperKind, string> = {
   past: 'Past exam',
   model: 'Model / sample',
-  supplementary: 'Solved / supplementary',
+  supplementary: 'Solved / preparation',
   unknown: 'Not classified',
 };
 export interface PaperFacet { value: string; label: string; count: number }
@@ -36,12 +36,14 @@ export interface PaperRecord {
   coverUrl: string | null;
   format: 'PDF' | 'File' | 'Source page' | null;
   rightsNote: string | null;
+  availabilityNote?: string | null;
 }
-export interface PaperQuery extends Record<PaperFilter, string> { q: string; page: number; browse: '' | 'all' }
+export type PaperSort = "latest" | "oldest" | "title";
+export interface PaperQuery extends Record<PaperFilter, string> { q: string; page: number; browse: '' | 'all'; sort: PaperSort }
 export interface PaperResponse {
   data: PaperRecord[];
   facets: PaperFacets;
-  meta: { total: number; catalogTotal: number; page: number; limit: number; pages: number };
+  meta: { total: number; catalogTotal: number; page: number; limit: number; pages: number; sort?: PaperSort; facetScope?: 'filtered'; heldTotal?: number };
 }
 
 export const emptyPaperFacets = (): PaperFacets => ({ collection: [], authority: [], subject: [], year: [], kind: [] });
@@ -53,7 +55,7 @@ export function parsePaperQuery(params: URLSearchParams): PaperQuery {
   const page = Number.isSafeInteger(requested) && requested > 0 && requested <= 100000 ? requested : 1;
   const q = stringValue(params.get('q')).slice(0, 250);
   return {
-    q, page, browse: params.get('browse') === 'all' ? 'all' : '',
+    q, page, sort: params.get('sort') === 'oldest' ? 'oldest' : params.get('sort') === 'title' ? 'title' : 'latest', browse: params.get('browse') === 'all' ? 'all' : '',
     collection: stringValue(params.get('collection')).slice(0, 350),
     authority: stringValue(params.get('authority')).slice(0, 250),
     subject: stringValue(params.get('subject')).slice(0, 250),
@@ -65,6 +67,7 @@ export function parsePaperQuery(params: URLSearchParams): PaperQuery {
 export function paperQueryParams(query: PaperQuery): URLSearchParams {
   const params = new URLSearchParams();
   if (query.q) params.set('q', query.q);
+  if (query.sort !== 'latest') params.set('sort', query.sort);
   if (query.browse === 'all') params.set('browse', 'all');
   for (const key of PAPER_FILTERS) if (query[key]) params.set(key, query[key]);
   if (query.page > 1) params.set('page', String(query.page));
@@ -76,6 +79,9 @@ export function papersApiUrl(query: PaperQuery): string {
   url.searchParams.delete('browse');
   url.searchParams.set('page', String(query.page));
   url.searchParams.set('limit', String(PAPER_PAGE_SIZE));
+  url.searchParams.set('sort', query.sort);
+  url.searchParams.set('facetScope', 'filtered');
+  url.searchParams.set('excludeHeld', 'true');
   return url.toString();
 }
 
@@ -129,6 +135,7 @@ function paperRecord(raw: unknown): PaperRecord {
     // Do not infer PDF from the source landing page, or a filename-less file.
     format: readUrl ? (row.format === 'PDF' ? 'PDF' : 'File') : sourceUrl ? 'Source page' : null,
     rightsNote: optionalString(row.rightsNote),
+    availabilityNote: optionalString(row.availabilityNote),
   };
 }
 function nonnegativeInteger(value: unknown): value is number {
@@ -162,7 +169,7 @@ export function parsePaperResponse(raw: unknown, expectedPage: number): PaperRes
   return {
     data,
     facets: Object.fromEntries(PAPER_FILTERS.map(key => [key, key === 'collection' && result.facets[key] === undefined ? [] : validFacetList(result.facets[key])])) as PaperFacets,
-    meta: {total: meta.total, catalogTotal: meta.catalogTotal, page: meta.page, limit: meta.limit, pages: meta.pages},
+    meta: {total: meta.total, catalogTotal: meta.catalogTotal, page: meta.page, limit: meta.limit, pages: meta.pages, ...(['latest','oldest','title'].includes(meta.sort) ? {sort: meta.sort as PaperSort} : {}), ...(meta.facetScope === 'filtered' ? {facetScope: 'filtered' as const} : {}), ...(nonnegativeInteger(meta.heldTotal) ? {heldTotal: meta.heldTotal} : {})},
   };
 }
 
@@ -172,7 +179,7 @@ export async function fetchPapers(query: PaperQuery, signal: AbortSignal): Promi
   const payload = parsePaperResponse(await response.json(), query.page);
   // Older deployments omit collection facets. Never misrepresent unfiltered
   // records as a collection when an older API ignores the collection query.
-  if (query.collection && !payload.facets.collection.length) throw new Error('Collection browsing is temporarily unavailable.');
+  if (query.collection && !payload.facets.collection.length && payload.meta.facetScope !== 'filtered') throw new Error('Collection browsing is temporarily unavailable.');
   if (query.collection && payload.data.some(paper => (paper.groupCollection || '__unknown__') !== query.collection)) throw new Error('The collection filter returned unrelated papers.');
   return payload;
 }
