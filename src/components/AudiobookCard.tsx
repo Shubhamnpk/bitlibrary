@@ -26,6 +26,11 @@ const AudiobookCard = React.memo<AudiobookCardProps>(({ audiobook, onClick, vari
   const proxiedCoverUrl = coverUrl
     ? `https://images.weserv.nl/?url=${encodeURIComponent(coverUrl)}&w=360&h=480&fit=cover&output=webp`
     : null;
+  const [failedProxy, setFailedProxy] = React.useState<string | null>(null);
+  const [failedCover, setFailedCover] = React.useState<string | null>(null);
+  const imageUrl = coverUrl && failedCover !== coverUrl
+    ? (failedProxy === proxiedCoverUrl ? coverUrl : proxiedCoverUrl)
+    : null;
   const isCompact = variant === 'compact';
 
   return (
@@ -44,14 +49,16 @@ const AudiobookCard = React.memo<AudiobookCardProps>(({ audiobook, onClick, vari
       <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(var(--bit-accent-rgb),0.14),transparent_45%)] opacity-0 transition-opacity duration-500 group-hover:opacity-100" />
 
       <div className={`relative w-full overflow-hidden border-b border-bit-border bg-bit-panel/40 ${isCompact ? 'aspect-[3/4]' : 'aspect-[4/5]'}`}>
-        {proxiedCoverUrl ? (
+        {imageUrl ? (
           <img
-            src={proxiedCoverUrl}
+            src={imageUrl}
             alt={audiobook.title}
             loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover opacity-80 transition-all duration-[3s] ease-out group-hover:scale-110 group-hover:opacity-100"
-            onError={(event) => {
-              (event.currentTarget as HTMLImageElement).style.display = 'none';
+            onError={() => {
+              if (imageUrl === proxiedCoverUrl) setFailedProxy(proxiedCoverUrl);
+              else if (coverUrl) setFailedCover(coverUrl);
             }}
           />
         ) : (

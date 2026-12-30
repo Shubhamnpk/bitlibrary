@@ -16,6 +16,7 @@ import AuthorDetails from '@/pages/AuthorDetails';
 import CategoryDetails from '@/pages/CategoryDetails';
 import SearchPage, { SEARCH_MIN_QUERY_LENGTH } from '@/pages/Search';
 import ResearchPage from '@/pages/ResearchPage';
+import PapersPage from '@/pages/PapersPage';
 import NotFound from '@/pages/NotFound';
 import ReleasesPage from '@/pages/ReleasesPage';
 import RoadmapPage from '@/pages/RoadmapPage';
@@ -43,7 +44,7 @@ import MobileBottomNav from '@/components/MobileBottomNav';
 const EXPLORE_CACHE_KEY = 'explore';
 const EXPLORE_CACHE_TTL = 30 * 60 * 1000;
 const SEARCH_SUGGESTIONS = ['Philosophy', 'Artificial Intelligence', 'Poetry', 'History', 'Quantum', 'Psychology'];
-const ROUTE_PATTERNS = ['/','/library','/library/:categoryId','/books','/books/:categoryId','/browse','/browse/:categoryId','/curriculum','/curriculum/subjects','/curriculum/courses','/mylibrary','/profile','/search','/research','/book/:id','/audiobooks','/audiobooks/category/:categoryId','/audiobook/:id','/author/:name','/category/:categoryId','/terms','/about','/releases','/roadmap','/dictionary','/sources','/blog','/blog/:slug',];
+const ROUTE_PATTERNS = ['/','/library','/library/:categoryId','/books','/books/:categoryId','/browse','/browse/:categoryId','/curriculum','/curriculum/subjects','/curriculum/courses','/mylibrary','/profile','/search','/research','/papers','/book/:id','/audiobooks','/audiobooks/category/:categoryId','/audiobook/:id','/author/:name','/category/:categoryId','/terms','/about','/releases','/roadmap','/dictionary','/sources','/blog','/blog/:slug',];
 const HERO_ORBIT_NODES = {
   star: {
     title: 'Archive Star',
@@ -243,7 +244,7 @@ const App: React.FC = () => {
   );
   const isLibraryRoute = /^\/(?:library|books|browse|mylibrary)(?:\/|$)/.test(location.pathname);
   const showScrollButton = isLibraryRoute
-    || /^\/(?:audiobooks|research|about|terms)(?:\/|$)/.test(location.pathname)
+    || /^\/(?:audiobooks|research|papers|about|terms)(?:\/|$)/.test(location.pathname)
     || /^\/audiobooks\/category\//.test(location.pathname);
   const hideFloatingScrollControls = Boolean(isReaderActive || readerLoading || mobileMenuOpen || !showScrollButton);
   const hideMobileBottomNav = Boolean(isReaderActive || readerLoading || mobileMenuOpen || isNotFoundRoute);
@@ -667,6 +668,8 @@ const App: React.FC = () => {
               />
             </div>
           } />
+
+          <Route path="/papers" element={<div className="max-w-7xl mx-auto px-4 sm:px-6"><PapersPage onRead={handleReadBook} /></div>} />
 
           <Route path="/audiobooks" element={
             <div className="max-w-7xl mx-auto px-4 sm:px-6">

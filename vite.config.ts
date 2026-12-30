@@ -62,43 +62,54 @@ const buildResearchProxyTarget = (requestUrl: URL): string | null => {
   return null;
 };
 
-const PDFJS_WASM_ROUTE = '/assets/pdfjs/wasm/';
-const PDFJS_WASM_DIR = path.join(process.cwd(), 'node_modules', 'pdfjs-dist', 'wasm');
+const PDFJS_ASSET_ROOT = '/assets/pdfjs/';
+const PDFJS_ASSET_DIR = path.join(process.cwd(), 'node_modules', 'pdfjs-dist');
+const PDFJS_ASSET_TYPES = {
+  wasm: { pattern: /\.(?:wasm|js)$/i, mime: 'application/wasm' },
+  cmaps: { pattern: /\.bcmap$/i, mime: 'application/octet-stream' },
+  standard_fonts: { pattern: /\.(?:pfb|ttf)$/i, mime: 'application/octet-stream' },
+  iccs: { pattern: /\.icc$/i, mime: 'application/octet-stream' },
+};
 
-const pdfJsWasmAssetsPlugin = (): Plugin => ({
-  name: 'bitlibrary-pdfjs-wasm-assets',
+const pdfJsAssetsPlugin = (): Plugin => ({
+  name: 'bitlibrary-pdfjs-assets',
   configureServer(server: ViteDevServer) {
-    server.middlewares.use(PDFJS_WASM_ROUTE, async (req: IncomingMessage, res: ServerResponse) => {
-      try {
-        const fileName = path.basename(new URL(req.url || '', 'http://localhost').pathname);
-        if (!/^[\w.-]+\.wasm$/i.test(fileName)) {
+    for (const [directory, { pattern, mime }] of Object.entries(PDFJS_ASSET_TYPES)) {
+      server.middlewares.use(`${PDFJS_ASSET_ROOT}${directory}/`, async (req: IncomingMessage, res: ServerResponse) => {
+        try {
+          const fileName = path.basename(new URL(req.url || '', 'http://localhost').pathname);
+          if (!/^[\w.-]+$/.test(fileName) || !pattern.test(fileName)) {
+            res.statusCode = 404;
+            res.end('Not found.');
+            return;
+          }
+          const body = await readFile(path.join(PDFJS_ASSET_DIR, directory, fileName));
+          res.statusCode = 200;
+          res.setHeader('content-type', fileName.endsWith('.js') ? 'text/javascript; charset=utf-8' : mime);
+          res.setHeader('cache-control', 'public, max-age=3600');
+          res.end(body);
+        } catch {
           res.statusCode = 404;
           res.end('Not found.');
-          return;
         }
-
-        const body = await readFile(path.join(PDFJS_WASM_DIR, fileName));
-        res.statusCode = 200;
-        res.setHeader('content-type', 'application/wasm');
-        res.setHeader('cache-control', 'public, max-age=3600');
-        res.end(body);
-      } catch {
-        res.statusCode = 404;
-        res.end('Not found.');
-      }
-    });
+      });
+    }
   },
   async generateBundle() {
-    const fileNames = await readdir(PDFJS_WASM_DIR);
-    await Promise.all(fileNames
-      .filter((fileName) => /\.wasm$/i.test(fileName))
-      .map(async (fileName) => {
-        this.emitFile({
-          type: 'asset',
-          fileName: `${PDFJS_WASM_ROUTE.slice(1)}${fileName}`,
-          source: await readFile(path.join(PDFJS_WASM_DIR, fileName)),
-        });
-      }));
+    for (const [directory, { pattern }] of Object.entries(PDFJS_ASSET_TYPES)) {
+      const assetDirectory = path.join(PDFJS_ASSET_DIR, directory);
+      const fileNames = await readdir(assetDirectory);
+      // Include the licensing notices with the runtime data.
+      await Promise.all(fileNames
+        .filter((fileName) => pattern.test(fileName) || /^LICENSE/i.test(fileName))
+        .map(async (fileName) => {
+          this.emitFile({
+            type: 'asset',
+            fileName: `${PDFJS_ASSET_ROOT.slice(1)}${directory}/${fileName}`,
+            source: await readFile(path.join(assetDirectory, fileName)),
+          });
+        }));
+    }
   },
 });
 
@@ -119,7 +130,7 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       react(),
-      pdfJsWasmAssetsPlugin(),
+      pdfJsAssetsPlugin(),
       {
         name: 'bitlibrary-api-proxies',
         configureServer(server) {

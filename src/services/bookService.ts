@@ -3,7 +3,8 @@ import { INITIAL_BOOKS } from '@/constants';
 import type { ResourceFormat, ResourceLink } from '@/types/index';
 import { ChapterAudio, ChapterPdf } from '@/types/index';
 import { readCacheEntry, readCacheSnapshot, writeCacheEntry } from '@/lib/storage-manager';
-import { isPdfLikeUrl } from '@/lib/url-utils';
+import { dedupeBooks, isPdfLikeUrl } from '@/lib/url-utils';
+import { withProviderDeadline } from '@/lib/provider-request';
 
 const GUTENDEX_BASE = 'https://gutendex.com/books';
 const GOOGLE_BOOKS_BASE = 'https://www.googleapis.com/books/v1/volumes';
@@ -180,12 +181,21 @@ const toOptionalText = (value: unknown): string | undefined => {
   return text || undefined;
 };
 
-const getAbsoluteYoBookAssetUrl = (url?: string | null): string | undefined => {
-  if (!url) return undefined;
-  if (/^https?:\/\//i.test(url)) return url;
-  if (url.startsWith('/')) return `${YOBOOK_BASE}${url}`;
-  return url;
+const getAbsoluteYoBookAssetUrl = (value: unknown): string | undefined => {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  try {
+    const url = new URL(value.trim(), YOBOOK_BASE);
+    return /^https?:$/.test(url.protocol) ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
 };
+
+const getYoBookDownloadUrls = (value: unknown): string[] => [
+  ...new Set((Array.isArray(value) ? value : [value])
+    .map(getAbsoluteYoBookAssetUrl)
+    .filter((url): url is string => Boolean(url))),
+];
 
 
 
@@ -509,6 +519,9 @@ const YOBOOK_SOURCE_LABELS: Record<string, string> = {
   'pustakalaya-other-educational': 'Pustakalaya Educational',
   'cdc-library': 'CDC Library',
   'ncert-official': 'NCERT',
+  'standard-ebooks': 'Standard Ebooks',
+  openstax: 'OpenStax',
+  bccampus: 'BCcampus',
   tu: 'Tribhuvan University',
   'tu-report': 'Tribhuvan University Reports',
   tucl: 'Tribhuvan University',
@@ -1572,24 +1585,26 @@ const enrichWithUnpaywall = async (books: Book[], signal?: AbortSignal): Promise
   return enriched;
 };
 
-const mapYoBookToBook = (item: any): Book => {
+export const mapYoBookToBook = (item: any): Book => {
   const grade = getGradeFromValue(item.grade);
   const subject = toText(item.subject, item.category || 'Textbook');
-  const curriculum = toText(item.curriculum, item.country === 'in' || item.source === 'ncert-official' ? 'NCERT' : 'CDC Nepal');
+  const curriculum = toText(item.curriculum, item.source === 'ncert-official' || (grade && item.country === 'in') ? 'NCERT' : grade && (!item.country || item.country === 'np') ? 'CDC Nepal' : '');
   const language = toText(item.language, 'en');
   const questionPapers = mapQuestionPapers(item.question_papers);
   const isQuestionPaperCollection = questionPapers.length > 0;
   const pdfUrl = getAbsoluteYoBookAssetUrl(item.pdfUrl);
   const audioUrl = getAbsoluteYoBookAssetUrl(item.audioUrl);
   const readUrl = getAbsoluteYoBookAssetUrl(item.readUrl);
-  const directDownloadUrl = getAbsoluteYoBookAssetUrl(item.downloadUrl);
+  const directDownloadUrls = getYoBookDownloadUrls(item.downloadUrl);
+  const directDownloadUrl = directDownloadUrls.find(isPdfLikeUrl) || directDownloadUrls[0];
   const zipUrl = getAbsoluteYoBookAssetUrl(item.zipUrl);
   const derivedNcertChapterPdfUrls = getNcertChapterPdfUrlsFromZipUrl(zipUrl);
-  const chapterPdfUrls = Array.isArray(item.chapterPdfUrls)
-    ? item.chapterPdfUrls
+  const chapterItems = Array.isArray(item.chapterDownloadUrls) ? item.chapterDownloadUrls : item.chapterPdfUrls;
+  const chapterPdfUrls = Array.isArray(chapterItems)
+    ? chapterItems
       .map((chapter: any) => ({
         title: toText(chapter?.title, 'Chapter'),
-        pdfUrl: getAbsoluteYoBookAssetUrl(chapter?.pdfUrl) || '',
+        pdfUrl: getYoBookDownloadUrls(chapter?.downloadUrl ?? chapter?.pdfUrl).find(isPdfLikeUrl) || '',
       }))
       .filter((chapter: { title: string; pdfUrl: string }) => isPdfLikeUrl(chapter.pdfUrl))
     : derivedNcertChapterPdfUrls;
@@ -1611,23 +1626,31 @@ const mapYoBookToBook = (item: any): Book => {
     category,
     curriculum,
     sourceLabel,
-    'Nepali Curriculum',
+    curriculum === 'CDC Nepal' ? 'Nepali Curriculum' : undefined,
     curriculum === 'NCERT' ? 'NCERT Curriculum' : undefined,
-    'CEHRD',
-    'Pustakalaya',
+    sourceKey.startsWith('cehrd-') ? 'CEHRD' : undefined,
+    sourceKey.startsWith('pustakalaya-') ? 'Pustakalaya' : undefined,
     ...keywords,
   ].filter((value, index, list): value is string => Boolean(value) && list.indexOf(value as string) === index);
   const pdfReadUrl = isPdfLikeUrl(readUrl) ? readUrl : undefined;
-  const primaryResourceUrl = isQuestionPaperCollection ? undefined : (pdfUrl || directDownloadUrl || chapterPdfUrl || audioUrl || readUrl || sourceUrl);
+  const primaryResourceUrl = isQuestionPaperCollection ? undefined : (pdfUrl || directDownloadUrls.find(isPdfLikeUrl) || chapterPdfUrl || audioUrl || readUrl || directDownloadUrl || sourceUrl);
   const downloadResourceUrl = isQuestionPaperCollection ? undefined : (directDownloadUrl || pdfUrl || pdfReadUrl);
   const resourceLinks = isQuestionPaperCollection ? [] : buildResearchResourceLinks([
     { url: pdfUrl, type: 'application/pdf', label: 'PDF', provider: sourceLabel, relation: 'download' },
-    { url: directDownloadUrl, type: isPdfLikeUrl(directDownloadUrl) ? 'application/pdf' : undefined, label: 'Download', provider: sourceLabel, relation: 'download' },
+    ...directDownloadUrls.map((url) => ({
+      url,
+      type: isPdfLikeUrl(url) ? 'application/pdf' : /\.azw3(?:$|[?#])/i.test(url) ? 'package' : undefined,
+      label: isPdfLikeUrl(url) ? 'PDF' : /\.kepub\.epub(?:$|[?#])/i.test(url) ? 'KEPUB'
+        : /_advanced\.epub(?:$|[?#])/i.test(url) ? 'Advanced EPUB'
+        : isResearchEpubUrl(url) ? 'EPUB' : /\.azw3(?:$|[?#])/i.test(url) ? 'AZW3 (Kindle)' : 'Download',
+      provider: sourceLabel,
+      relation: 'download' as const,
+    })),
     { url: pdfReadUrl, type: 'application/pdf', label: 'Reader PDF', provider: sourceLabel, relation: 'download' },
     ...chapterPdfUrls.map((chapter: ChapterPdf) => ({ url: chapter.pdfUrl, type: 'application/pdf', label: chapter.title, provider: sourceLabel, relation: 'download' as const })),
     { url: zipUrl, label: 'Package', provider: sourceLabel, relation: 'download' },
     { url: audioUrl, label: 'Audio', provider: sourceLabel, relation: 'download' },
-    { url: readUrl && !pdfReadUrl ? readUrl : undefined, label: 'Reader', provider: sourceLabel, relation: 'reader' },
+    { url: readUrl && !pdfReadUrl ? readUrl : undefined, type: sourceKey === 'standard-ebooks' || sourceKey === 'openstax' ? 'text/html' : undefined, label: 'Reader', provider: sourceLabel, relation: 'reader' },
     { url: sourceUrl || detailUrl, label: 'source page', provider: sourceLabel, relation: 'source' },
   ], sourceLabel);
 
@@ -1646,7 +1669,7 @@ const mapYoBookToBook = (item: any): Book => {
     coverUrl,
     subjects,
     keywords,
-    bookshelves: [grade ? `Class ${grade}` : '', item.level ? `Level ${item.level}` : '', curriculum, sourceLabel, 'Nepali Curriculum'].filter(Boolean),
+    bookshelves: [grade ? `Class ${grade}` : '', item.level ? `Level ${item.level}` : '', curriculum, sourceLabel, curriculum === 'CDC Nepal' ? 'Nepali Curriculum' : ''].filter(Boolean),
     externalUrl: primaryResourceUrl,
     downloadUrl: downloadResourceUrl,
     resourceLinks,
@@ -1746,21 +1769,19 @@ const fetchYoBookEndpointPage = async (endpoint: 'textbooks' | 'teacher-guides',
     full: 'true',
   });
   const response = await fetch(`${YOBOOK_BASE}/api/${endpoint}?${params.toString()}`, { signal });
-  if (!response.ok) {
-    markProviderFailure('yobook', response.status);
-    return { items: [], pages: 0 };
-  }
-
+  if (!response.ok) throw new Error(`YoBook ${endpoint} returned HTTP ${response.status}.`);
   const data = await response.json();
-  return {
-    items: Array.isArray(data.data) ? data.data : [],
-    pages: Number(data.meta?.pages || 1),
-  };
+  const pages = Number(data.meta?.pages ?? 1);
+  if (!Array.isArray(data.data) || !Number.isSafeInteger(pages) || pages < 0) {
+    throw new Error('YoBook returned an invalid curriculum page.');
+  }
+  return { items: data.data, pages };
 };
 
 export interface YoBookGradeCollection {
   rows: Record<number, Book[]>;
   ungraded: Book[];
+  availability?: 'fallback' | 'partial' | 'stale';
 }
 
 const booksToGradeCollection = (books: Book[]): YoBookGradeCollection => {
@@ -1788,33 +1809,112 @@ const booksToGradeCollection = (books: Book[]): YoBookGradeCollection => {
   return { rows, ungraded };
 };
 
+
+const YOBOOK_SOURCE_BASE = 'https://raw.githubusercontent.com/Shubhamnpk/yobook-api/main/data';
+const CURRICULUM_SOURCE_FILES = {
+  textbooks: [
+    'cehrd_learning.json',
+    'Course Materials/pus_textbooks.json',
+    'Course Materials/ncert_textbooks.json',
+  ],
+  'teacher-guides': [
+    'Teaching Materials/cdc_teacher-guides.json',
+    'Teaching Materials/pus_teachers-guides.json',
+  ],
+} as const;
+
+const hasCurriculumBooks = (collection: YoBookGradeCollection | null | undefined): collection is YoBookGradeCollection =>
+  Boolean(collection && (collection.ungraded.length || Object.values(collection.rows).some(books => books.length)));
+
+const mergeCurriculumCollections = (fresh: YoBookGradeCollection, stale: YoBookGradeCollection): YoBookGradeCollection => {
+  const rows: Record<number, Book[]> = {};
+  for (const grade of new Set([...Object.keys(fresh.rows), ...Object.keys(stale.rows)].map(Number))) {
+    rows[grade] = dedupeBooks([...(fresh.rows[grade] || []), ...(stale.rows[grade] || [])]);
+  }
+  return { rows, ungraded: dedupeBooks([...fresh.ungraded, ...stale.ungraded]) };
+};
+
+const readCurriculumCache = (key: string): { data: YoBookGradeCollection; timestamp: number } | null => {
+  const memory = cache[key];
+  if (hasCurriculumBooks(memory?.data as YoBookGradeCollection | undefined)) return memory;
+  if (typeof window === 'undefined') return null;
+  try {
+    const saved = readCacheSnapshot('api')[getStorageKey(key)];
+    const data = saved?.data as YoBookGradeCollection | undefined;
+    return saved && hasCurriculumBooks(data) ? { data, timestamp: saved.timestamp } : null;
+  } catch {
+    return null;
+  }
+};
+
+const fetchCurriculumSourceFallback = async (endpoint: keyof typeof CURRICULUM_SOURCE_FILES, signal?: AbortSignal): Promise<YoBookGradeCollection> => {
+  const key = `yobook-${endpoint}-source-fallback-v1`;
+  const cached = getFromCache<YoBookGradeCollection>(key);
+  if (hasCurriculumBooks(cached)) return { ...cached, availability: 'fallback' };
+
+  const results = await Promise.allSettled(CURRICULUM_SOURCE_FILES[endpoint].map(file =>
+    withProviderDeadline(async requestSignal => {
+      const url = `${YOBOOK_SOURCE_BASE}/${file.split('/').map(encodeURIComponent).join('/')}`;
+      const response = await fetch(url, { signal: requestSignal });
+      if (!response.ok) throw new Error(`YoBook source snapshot returned HTTP ${response.status}.`);
+      const records: unknown = await response.json();
+      if (!Array.isArray(records)) throw new Error('Invalid YoBook source snapshot.');
+      return records.filter(record => record && typeof record.id === 'string' && typeof record.title === 'string');
+    }, signal, 8_000)
+  ));
+  signal?.throwIfAborted();
+  const books = dedupeBooks(results.flatMap(result => result.status === 'fulfilled' ? result.value : []).map(mapYoBookToBook));
+  const collection = booksToGradeCollection(books);
+  if (!hasCurriculumBooks(collection)) throw new Error('The YoBook curriculum source is temporarily unavailable.');
+  if (results.every(result => result.status === 'fulfilled')) setInCache(key, collection);
+  return { ...collection, availability: 'fallback' };
+};
+
 const fetchYoBookEndpointCollection = async (endpoint: 'textbooks' | 'teacher-guides', signal?: AbortSignal): Promise<YoBookGradeCollection> => {
   const cacheKey = `yobook-${endpoint}-collection-v4`;
-  const cached = getFromCache<YoBookGradeCollection>(cacheKey);
-  if (cached) return cached;
+  // Retain expired nonempty data for repeated outages rather than deleting it on
+  // the first failed refresh. Fallback data never shares the provider cache key.
+  const snapshot = readCurriculumCache(cacheKey);
+  const stale = snapshot?.data ?? null;
+  if (snapshot && Date.now() - snapshot.timestamp < CACHE_TTL) return snapshot.data;
+
+  const recover = async (): Promise<YoBookGradeCollection> => {
+    signal?.throwIfAborted();
+    if (stale) return { ...stale, availability: 'stale' };
+    return fetchCurriculumSourceFallback(endpoint, signal);
+  };
+
   if (isProviderInCooldown('yobook')) {
     warnProviderCooldown('yobook');
-    return { rows: {}, ungraded: [] };
+    return recover();
   }
 
   try {
-    const firstPage = await fetchYoBookEndpointPage(endpoint, 1, signal);
+    const loadPage = (page: number) => withProviderDeadline(
+      requestSignal => fetchYoBookEndpointPage(endpoint, page, requestSignal), signal, 8_000
+    );
+    const firstPage = await loadPage(1);
     const remainingPages = Array.from({ length: Math.max(0, firstPage.pages - 1) }, (_, index) => index + 2);
-    const remaining = await Promise.all(remainingPages.map((page) => fetchYoBookEndpointPage(endpoint, page, signal)));
-    const books = [firstPage, ...remaining]
-      .flatMap((page) => page.items)
-      .map(mapYoBookToBook)
-      .filter((book, index, list) => list.findIndex((entry) => entry.id === book.id) === index);
-    const collection = booksToGradeCollection(books);
-    setInCache(cacheKey, collection);
+    const remaining = await Promise.allSettled(remainingPages.map(loadPage));
+    signal?.throwIfAborted();
+    const pages = [firstPage, ...remaining.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])];
+    const collection = booksToGradeCollection(dedupeBooks(pages.flatMap(page => page.items).map(mapYoBookToBook)));
+    if (remaining.some(result => result.status === 'rejected')) {
+      if (!hasCurriculumBooks(collection)) return recover();
+      // Keep successful pages without caching an incomplete provider response.
+      const combined = stale ? mergeCurriculumCollections(collection, stale) : collection;
+      return { ...combined, availability: 'partial' };
+    }
     markProviderSuccess('yobook');
+    if (hasCurriculumBooks(collection)) setInCache(cacheKey, collection);
     return collection;
   } catch (error) {
+    signal?.throwIfAborted();
     if (!isAbortError(error)) {
       markProviderFailure('yobook');
       console.error(`Failed to fetch YoBook ${endpoint}:`, error);
     }
-    return { rows: {}, ungraded: [] };
+    return recover();
   }
 };
 
@@ -1963,6 +2063,42 @@ export const fetchYoBookBooksBySource = async (source: string, limit = 100, sign
     }
     return [];
   }
+};
+
+/** Complete, bounded course-source fetch. Never cache partial or failed pages. */
+export const fetchYoBookCourseCollection = async (signal?: AbortSignal): Promise<{ books: Book[]; partial: boolean }> => {
+  const key = 'yobook-course-complete-v1';
+  const cached = getFromCache<Book[]>(key);
+  if (cached?.length) return { books: cached, partial: false };
+  const limit = 200;
+  const load = (page: number) => withProviderDeadline(async requestSignal => {
+    const params = new URLSearchParams({ source: 'pustakalaya-course', full: 'true', page: String(page), limit: String(limit) });
+    const response = await fetch(`${YOBOOK_BASE}/api/books?${params}`, { signal: requestSignal });
+    if (!response.ok) throw new Error(`Course source returned HTTP ${response.status}.`);
+    const { data, meta } = await response.json();
+    if (!Array.isArray(data) || !Number.isSafeInteger(meta?.total) || meta.total < 0 || meta.page !== page
+      || meta.limit !== limit || meta.pages !== Math.ceil(meta.total / limit) || meta.pages > 100
+      || data.length !== Math.min(limit, Math.max(0, meta.total - (page - 1) * limit))) {
+      throw new Error('Invalid or incomplete course source page.');
+    }
+    return { data, total: meta.total, pages: meta.pages };
+  }, signal, 15_000);
+  const first = await load(1);
+  const rows = [...first.data];
+  let partial = false;
+  for (let start = 2; start <= first.pages; start += 4) {
+    const results = await Promise.allSettled(Array.from({length: Math.min(4, first.pages - start + 1)}, (_, i) => load(start + i)));
+    signal?.throwIfAborted();
+    for (const result of results) {
+      if (result.status === 'fulfilled' && result.value.total === first.total) rows.push(...result.value.data);
+      else partial = true;
+    }
+  }
+  const books = Array.from(new Map(rows.filter(row => row && typeof row.id === 'string' && typeof row.title === 'string')
+    .map(row => [row.id, mapYoBookToBook(row)] as const)).values());
+  partial ||= books.length !== first.total;
+  if (!partial && books.length) setInCache(key, books);
+  return { books, partial };
 };
 
 export const searchYoBookBooks = async (query: string, signal?: AbortSignal): Promise<Book[]> => {
@@ -2654,19 +2790,55 @@ export const searchYoBookResearchWorks = async (query: string, signal?: AbortSig
   }
 };
 
-export const searchAcademicResearch = async (query: string, signal?: AbortSignal): Promise<Book[]> => {
-  const results = await Promise.allSettled([
-    searchYoBookResearchWorks(query, signal),
-    searchArxivPapers(query, signal),
-    searchSemanticScholarPapers(query, signal),
-    searchPubMedCentralArticles(query, signal),
-    searchEuropePmcWorks(query, signal),
-    searchOpenAlexWorks(query, signal),
-    searchCrossrefWorks(query, signal),
-    searchDataCiteWorks(query, signal),
-  ]);
+const researchProviders = [
+  { label: 'YoBook Research', key: 'yobook', search: searchYoBookResearchWorks },
+  { label: 'arXiv', key: 'arxiv', search: searchArxivPapers },
+  { label: 'Semantic Scholar', key: 'semanticscholar', search: searchSemanticScholarPapers },
+  { label: 'PubMed Central', key: 'pubmedcentral', search: searchPubMedCentralArticles },
+  { label: 'Europe PMC', key: 'europepmc', search: searchEuropePmcWorks },
+  { label: 'OpenAlex', key: 'openalex', search: searchOpenAlexWorks },
+  { label: 'Crossref', key: 'crossref', search: searchCrossrefWorks },
+  { label: 'DataCite', key: 'datacite', search: searchDataCiteWorks },
+] as const;
 
-  return results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+export const RESEARCH_SOURCES = researchProviders.map(provider => provider.label);
+export type ResearchProviderStatus = 'pending' | 'complete' | 'unavailable';
+export interface ResearchSearchProgress {
+  results: Book[];
+  providers: Record<string, ResearchProviderStatus>;
+}
+
+/** Publish results as sources settle. Keep append order stable for a reader
+ * inspecting the first result while slower providers are still loading. */
+export const searchAcademicResearch = async (
+  query: string,
+  signal?: AbortSignal,
+  onProgress?: (progress: ResearchSearchProgress) => void,
+): Promise<Book[]> => {
+  const providers: Record<string, ResearchProviderStatus> = Object.fromEntries(RESEARCH_SOURCES.map(source => [source, 'pending']));
+  let results: Book[] = [];
+  await Promise.all(researchProviders.map(async provider => {
+    let books: Book[] = [];
+    let status: ResearchProviderStatus = 'complete';
+    try {
+      books = await withProviderDeadline(async requestSignal => {
+        const result = await provider.search(query, requestSignal);
+        requestSignal.throwIfAborted();
+        return result;
+      }, signal, 9_000);
+      // Most adapters return [] on failure/cooldown; don't misreport that
+      // as a successful empty search. Cached nonempty results remain usable.
+      if (!books.length && isProviderInCooldown(provider.key)) status = 'unavailable';
+    } catch {
+      status = 'unavailable';
+    }
+    if (signal?.aborted) return;
+    providers[provider.label] = status;
+    results = dedupeBooks([...results, ...books]);
+    onProgress?.({ results, providers: { ...providers } });
+  }));
+  signal?.throwIfAborted();
+  return results;
 };
 
 const LEGACY_SHELF_IDS: Record<string, string> = {

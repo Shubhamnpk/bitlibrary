@@ -1,349 +1,135 @@
 /**
- * Utility for detecting legacy non-Unicode Nepali font encodings (Preeti, Kantipur,
- * Fontasy Himali, Sagarmatha, etc.) and converting them to Unicode Devanagari.
+ * Legacy Nepali text is font-specific, not a phonetic transliteration.
+ * Character assignments cross-checked against nepali-fonts' MIT-licensed
+ * converter (pinned reference in docs/nepali-encoding.md). The conversion
+ * pipeline below is BitLibrary's own implementation.
  */
+export type LegacyNepaliEncoding = 'preeti' | 'kantipur' | 'sagarmatha' | 'himali' | 'gorkhapatra';
 
-const DEVANAGARI_RANGE_PATTERN = /[\u0900-\u097F]/u;
+const DEVANAGARI = /[\u0900-\u097F\uA8E0-\uA8FF\u{11B00}-\u{11B5F}]/u;
+export const hasDevanagariUnicode = (text: string): boolean => DEVANAGARI.test(text);
 
-const LEGACY_NEPALI_FONT_NAME_PATTERN =
-  /\b(preeti|kantipur|fontasy|himali|sagarmatha|pcs\s*nepali|nepali|rupee|anuradha|rukmini|himchuli|gorkha|kanchan|lalitpur|pashupati|surya|kailash|shree|devlys|krutidev|kruti\s*dev|chanakya)\b/i;
-
-/**
- * Character mapping for Preeti (and closely compatible layouts such as Kantipur,
- * Sagarmatha, Fontasy Himali, PCS Nepali) to Unicode Devanagari.
- */
-const PREETI_MAP: Record<string, string> = {
-  // Digits (in Preeti, 3/5/6/7/8/9 map to consonants घ/छ/ट/ठ/ड/ढ)
-  '0': '०',
-  '1': 'ज्ञ',
-  '2': '२',
-  '4': '४',
-
-  // Consonants (full)
-  's': 'क',
-  'v': 'ख',
-  'u': 'ग',
-  '3': 'घ',
-  'ª': 'ङ',
-  'r': 'च',
-  '5': 'छ',
-  'h': 'ज',
-  '´': 'झ',
-  '`': 'ञ',
-  '6': 'ट',
-  '7': 'ठ',
-  '8': 'ड',
-  '9': 'ढ',
-  '0f': 'ण',
-  't': 'त',
-  'y': 'थ',
-  'b': 'द',
-  'w': 'ध',
-  'g': 'न',
-  'k': 'प',
-  'km': 'फ',
-  'a': 'ब',
-  'e': 'भ',
-  'd': 'म',
-  'o': 'य',
-  '/': 'र',
-  'n': 'ल',
-  'j': 'व',
-  'z': 'श',
-  'if': 'ष',
-  ';': 'स',
-  'x': 'ह',
-  'If': 'क्ष',
-  'q': 'त्र',
-
-  // Vowels & Matras
-  'c': 'अ',
-  'cf': 'आ',
-  'O': 'इ',
-  'O{': 'ई',
-  'p': 'उ',
-  'pm': 'ऊ',
-  'P': 'ए',
-  'P]': 'ऐ',
-  'cf]': 'ओ',
-  'cf}': 'औ',
-  'c+': 'अं',
-  'C': 'ऋ',
-  'f': 'ा',
-  'l': 'ि',
-  'L': 'ी',
-  "'": 'ु',
-  '"': 'ू',
-  ']': 'े',
-  '}': 'ै',
-  'f]': 'ो',
-  'f}': 'ौ',
-  '+': 'ं',
-  'F': 'ँ',
-  '\\': '्',
-  '~': '।',
-
-  // Half consonants
-  'S': 'क्',
-  'V': 'ख्',
-  'U': 'ग्',
-  '£': 'घ्',
-  'R': 'च्',
-  'H': 'ज्',
-  '´\\': 'झ्',
-  'T': 'त्',
-  'Y': 'थ्',
-  'B': 'द्',
-  'W': 'ध्',
-  'G': 'न्',
-  'K': 'प्',
-  'A': 'ब्',
-  'E': 'भ्',
-  'D': 'म्',
-  'O\\': 'य्',
-  'N': 'ल्',
-  'J': 'व्',
-  'Z': 'श्',
-  'i': 'ष्',
-  ':': 'स्',
-  'X': 'ह्',
-  'I': 'क्ष्',
-  'Q': 'त्र्',
-
-  // Special conjuncts / symbols commonly used in Preeti PDFs
-  '§': 'ट्ट',
-  '¨': 'ड्ड',
-  '©': 'ड्ढ',
-  'ª\\': 'ङ्',
-  '¬': 'द्ध',
-  '­': 'द्ध',
-  '®': 'द्र',
-  '°': 'ठ्ठ',
-  '±': 'द्भ',
-  '²': 'द्द',
-  '³': 'द्ध',
-  'µ': 'ध्र',
-  '¶': 'क्ष',
-  '·': 'द्ग',
-  '¸': 'ङ्ग',
-  '¹': 'ट्ट',
-  'º': 'ड्ड',
-  '»': 'द्र',
-  '¼': 'क्',
-  '½': 'ङ्क',
-  '¾': 'ङ्ख',
-  '¿': 'रु',
-  'À': 'रू',
-  'Á': 'हृ',
-  'Â': 'ह्म',
-  'Ã': 'ह्य',
-  'Ä': 'ह्ल',
-  'Å': 'ह्व',
-  'Æ': 'ज्ञ',
-  'Ç': 'श्र',
-  'È': 'क्त',
-  'É': 'क्र',
-  'Ê': 'ग्र',
-  'Ë': 'घ्न',
-  'Ì': 'ट्र',
-  'Í': 'ठ्र',
-  'Î': 'ड्र',
-  'Ï': 'ढ्र',
-  'Ð': 'त',
-  'Ñ': 'त्त',
-  'Ò': 'त्र',
-  'Ó': 'द्व',
-  'Ô': 'द्ध',
-  'Õ': 'प्र',
-  'Ö': 'फ्र',
-  '×': 'ब्र',
-  'Ø': 'भ्र',
-  'Ù': 'म्र',
-  'Ú': 'व',
-  'Û': 'श्र',
-  'Ü': 'ह्र',
-  'Ý': 'द्य',
-  'Þ': 'क्ष',
-  'ß': 'द्ध',
-  'à': 'त्त्',
-  'á': 'द्म',
-  'â': 'दृ',
-  'ã': 'न्न',
-  'ä': 'प',
-  'å': 'द्ध',
-  'æ': 'ट्ट',
-  'ç': 'द्ध',
-  'è': 'ह्न',
-  'é': 'क्र',
-  'ê': 'त्र',
-  'ë': 'श्र',
-  'ì': 'क्त',
-  'í': 'द्ग',
-  'î': 'द्य',
-  'ï': 'द्ध',
-  'ð': 'ह',
-  'ñ': 'ट्ट',
-  'ò': 'त्र',
-  'ó': 'हृ',
-  'ô': 'ड्ड',
-  'õ': 'श्र',
-  'ö': 'द्य',
-  '÷': 'श्र',
-  'ø': 'द्ब',
-  'ù': 'क्',
-  'ú': 'त्त',
-  'û': 'प्र',
-  'ü': 'ब्र',
-  'ý': 'भ्र',
-  'þ': 'त्र',
-  'ÿ': 'द्र',
-  '|': '्र',
-  '{': 'र्',
-  '[': 'ृ',
-  '.': '।',
-  ',': ',',
-  '?': 'रु',
-  '=': '.',
-  '-': '-',
-  '(': '(',
-  ')': ')',
-  '>': '>',
-  '<': '<',
-  '!': '!',
-  '@': '@',
-  '#': '#',
-  '$': '$',
-  '%': '%',
-  '^': 'ँ',
-  '&': 'ण्',
-  '*': 'ं',
-  '_': '_',
+export const getLegacyNepaliEncoding = (fontName?: string): LegacyNepaliEncoding | null => {
+  const name = (fontName || '').toLowerCase().replace(/[\s_+.-]+/g, '');
+  if (/gorkhapatra|nayanepal|ganess|himalayaboldgopa/.test(name)) return 'gorkhapatra';
+  if (/fontasy|himalb|himali/.test(name)) return 'himali';
+  if (name.includes('kantipur')) return 'kantipur';
+  if (name.includes('sagarmatha')) return 'sagarmatha';
+  if (name.includes('preeti')) return 'preeti';
+  return null;
 };
 
-// Sort keys longest-first for greedy replacement (single pass handles 2-3 char sequences like cf], f}, km, 0f, If, O{).
-const PREETI_MULTI_CHAR_KEYS = Object.keys(PREETI_MAP)
-  .filter((key) => key.length > 1)
-  .sort((a, b) => b.length - a.length);
+export const isLegacyNepaliFontName = (fontName?: string): boolean => getLegacyNepaliEncoding(fontName) !== null;
 
-// Devanagari consonant range (plus conjunct/vowel-killer) used for reordering `ि` (l) and reph `र्` ({).
-const DEVANAGARI_CONSONANT_RE = /[\u0915-\u0939\u0958-\u095F]/u;
-const DEVANAGARI_VIRAMA = '\u094D';
-const DEVANAGARI_I_MATRA = '\u093F';
-const DEVANAGARI_REPH = '\u0930\u094D';
-
-/**
- * Returns true if the given string already contains Unicode Devanagari characters.
- */
-export const hasDevanagariUnicode = (text: string): boolean => DEVANAGARI_RANGE_PATTERN.test(text);
-
-/**
- * Returns true if a PDF font name or CSS font-family matches a known legacy Nepali font.
- */
-export const isLegacyNepaliFontName = (fontName?: string): boolean => {
-  if (!fontName) return false;
-  return LEGACY_NEPALI_FONT_NAME_PATTERN.test(fontName);
+// Shared keyboard positions. Digits here are legacy consonant codes; the
+// shifted number row contains Devanagari digits, except in Fontasy Himali.
+const BASE: Record<string, string> = {
+  s:'क', v:'ख', u:'ग', '3':'घ', 'ª':'ङ', r:'च', '5':'छ', h:'ज', '´':'झ', '`':'ञ',
+  '6':'ट', '7':'ठ', '8':'ड', '9':'ढ', '0':'ण्', t:'त', y:'थ', b:'द', w:'ध', g:'न',
+  k:'प', a:'ब', e:'भ', d:'म', o:'य', '/':'र', n:'ल', j:'व', z:'श', i:'ष्', ';':'स', x:'ह',
+  '1':'ज्ञ', '2':'द्द', '4':'द्ध', q:'त्र', Q:'त्त', B:'द्य', '>':'श्र',
+  c:'अ', O:'इ', p:'उ', P:'ए', C:'ऋ', f:'ा', l:'ि', L:'ी', "'":'ु', '"':'ू',
+  ']':'े', '}':'ै', '[':'ृ', '+':'ं', F:'ँ', M:'ः', '\\':'्', '|':'्र', '{':'\uE000',
+  S:'क्', V:'ख्', U:'ग्', '£':'घ्', R:'च्', H:'ज्', T:'त्', Y:'थ्', W:'ध्',
+  G:'न्', K:'प्', A:'ब्', E:'भ्', D:'म्', N:'ल्', J:'व्', Z:'श्', ':':'स्', X:'ह्', I:'क्ष्',
+  '~':'ञ्', '!':'१', '@':'२', '#':'३', '$':'४', '%':'५', '^':'६', '&':'७', '*':'८', '(':'९', ')':'०',
+  '-':'(', '_':')', '=':'.', '.':'।', ',':',', '<':'?', '?':'रु',
+  '§':'ट्ट', '¢':'द्घ', '¤':'झ्', '¥':'र्\u200d', '¡':'ज्ञ्', '«':'्र', '°':'ङ्ढ',
+  '±':'+', '¶':'ठ्ठ', '¿':'रू', 'Å':'हृ', '©':'र', 'Ë':'ङ्ग', 'Ì':'न्न', 'Í':'ङ्क', 'Î':'ङ्ख',
+  'Ò':'¨', 'Ö':'=', '×':'×', 'Ø':'्य', 'Ù':';', 'Û':'!', 'Ü':'%', 'Ý':'ट्ठ',
+  'ß':'द्म', 'å':'द्व', 'ç':'ॐ', '÷':'/', 'ì':'त्त्',
+  '„':'ध्र', 'ˆ':'फ्', '‰':'झ्', '‹':'ङ्घ', '•':'ड्ड', '˜':'ऽ', '›':'द्र',
+  'æ':'“', 'Æ':'”', '…':'‘', 'Ú':'’', '‘':'ॅ',
 };
 
-/**
- * Heuristic check for raw text that looks like Preeti/Kantipur legacy Nepali encoding
- * (not Unicode Devanagari, not standard English prose).
- */
-export const looksLikeLegacyNepaliText = (text: string): boolean => {
-  const trimmed = text.trim();
-  if (!trimmed || trimmed.length < 2) return false;
-  if (hasDevanagariUnicode(trimmed)) return false;
-
-  // Classic Preeti-only extended glyphs / punctuation markers appearing alongside ASCII letters.
-  const preetiSymbolMatches = (trimmed.match(/[fOlL\]\}~§¨©ª¬®°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\{]/g) || []).length;
-  const asciiLetters = (trimmed.match(/[A-Za-z]/g) || []).length;
-
-  // Presence of distinctive Preeti-only Latin-1 characters (e.g. ´, ª, §, ¿, À, etc.)
-  if (/[ª´§¨©¬®°±²³µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ]/.test(trimmed)) {
-    return true;
-  }
-
-  // Distinct Preeti vowel-sign / danda patterns that almost never occur in English words.
-  if (/[A-Za-z](?:f\]|f\}|cf|O\{|km|0f|If)[A-Za-z]?/.test(trimmed)) {
-    return true;
-  }
-
-  // Words ending in `=` (Preeti period/danda) or containing `{` / `}` inside words.
-  if (/[A-Za-z][\]\}][A-Za-z]|[A-Za-z]\{/.test(trimmed) && preetiSymbolMatches >= 2 && asciiLetters >= 1) {
-    return true;
-  }
-
-  return false;
+const KANTIPUR = {
+  ...BASE, F:'ा', X:'हृ', '†':'!', '‹':'ङ्ग', 'Œ':'त्त्', '“':'ँ', '™':'र', '›':'ऽ', 'œ':'त्र्',
+  '¨':'ङ्ग', '¬':'…', '\u00ad':'(', '®':'र', 'µ':'र', 'º':'फ्', 'Â':'र', 'È':'ष', 'Î':'फ्', 'Ï':'फ्', 'Ô':'क्ष', 'ø':'य्',
 };
 
-/**
- * Converts Preeti/Kantipur legacy Nepali encoded text to Unicode Devanagari.
- */
-export const convertPreetiToUnicode = (input: string): string => {
-  if (!input || hasDevanagariUnicode(input)) return input;
-
-  // 1. Convert using greedy longest-match mapping (handle multi-char sequences first).
-  let output = '';
-  let i = 0;
-
-  while (i < input.length) {
-    let matched = false;
-
-    for (const key of PREETI_MULTI_CHAR_KEYS) {
-      if (input.startsWith(key, i)) {
-        output += PREETI_MAP[key];
-        i += key.length;
-        matched = true;
-        break;
-      }
-    }
-
-    if (matched) continue;
-
-    const ch = input[i];
-    if (ch in PREETI_MAP) {
-      output += PREETI_MAP[ch];
-    } else {
-      output += ch;
-    }
-    i += 1;
-  }
-
-  // 2. Reorder short `ि` (U+093F) which in Preeti precedes the consonant cluster:
-  //    `ि` + (consonant + virama)* + consonant  ==>  (consonant + virama)* + consonant + `ि`
-  output = output.replace(
-    new RegExp(`${DEVANAGARI_I_MATRA}((?:${DEVANAGARI_CONSONANT_RE.source}${DEVANAGARI_VIRAMA})*${DEVANAGARI_CONSONANT_RE.source})`, 'gu'),
-    '$1' + DEVANAGARI_I_MATRA,
-  );
-
-  // 3. Reorder reph `{` (`र्`) which in Preeti follows the consonant + matra:
-  //    (consonant + virama)* + consonant + [vowel sign] + `र्`  ==>  `र्` + (consonant + virama)* + consonant + [vowel sign]
-  output = output.replace(
-    new RegExp(`((?:${DEVANAGARI_CONSONANT_RE.source}${DEVANAGARI_VIRAMA})*${DEVANAGARI_CONSONANT_RE.source}[\u093E-\u094C\u0901-\u0903]?)${DEVANAGARI_REPH}`, 'gu'),
-    DEVANAGARI_REPH + '$1',
-  );
-
-  // 4. Clean up rare double-virama or stray `ाे` / `ाै` / `अा` sequences.
-  output = output
-    .replace(/\u0905\u093E/gu, 'आ')
-    .replace(/\u0906\u0947/gu, 'ओ')
-    .replace(/\u0906\u0948/gu, 'औ')
-    .replace(/\u093E\u0947/gu, 'ो')
-    .replace(/\u093E\u0948/gu, 'ौ')
-    .replace(/\u094D\u094D+/gu, '\u094D');
-
-  return output;
+const SAGARMATHA = {
+  ...BASE, '‚':')', 'ƒ':'द्र', '„':'्', '†':';', '‡':'े', 'ˆ':'ृ', 'Š':'र्', '‹':'ै', 'Œ':'त्त्', 'œ':'त्र्',
+  '‘':'‘', '’':'’', '“':'ँ', '”':'”', '¤':'!', '¬':'ु', '\u00ad':'(', '®':'र', '°':'ङ्क',
+  'µ':'झ', '·':'ङ्ग', '¸':'ड्ड', 'Å':'फ', 'Ç':'फ्', 'È':'ष', 'É':'स', 'Ò':'ू', 'Ô':'क्ष', 'Ù':'ह',
+  'Þ':'ह्', 'è':'द्भ', 'ø':'य्',
 };
 
-/**
- * Normalizes Nepali text for selection, copy, speech, and dictionary lookup:
- * converts legacy Preeti/Kantipur text to Unicode when detected either by font name
- * or by text heuristics.
- */
-export const normalizeNepaliTextToUnicode = (text: string, options?: { forceLegacy?: boolean }): string => {
+const HIMALI = {
+  ...BASE, '0':'०', '1':'१', '2':'२', '3':'३', '4':'४', '5':'५', '6':'६', '7':'७', '8':'८', '9':'९',
+  '!':'ज्ञ', '@':'द्द', '#':'घ', '$':'द्ध', '%':'छ', '^':'ट', '&':'ठ', '*':'ड', '(':'ढ', ')':'ण्',
+  '~':'ञ', '`':'ञ्', F:'ा', X:'हृ', '¤':'ँ', '\u00ad':'(', '®':'+', '°':'ङ्क', '»':'',
+  'Ñ':'ङ', 'Ò':'ू', 'Ô':'क्ष', 'Ù':'ह', 'Ú':'ु', 'é':'ङ्ग', 'í':'ष', 'ø':'य्', 'ú':'ू',
+};
+
+const MAPS: Record<LegacyNepaliEncoding, Record<string, string>> = {
+  preeti: BASE,
+  kantipur: KANTIPUR,
+  sagarmatha: SAGARMATHA,
+  himali: HIMALI,
+  gorkhapatra: { ...BASE, 'ƒ':'र', '‚':'स्', '„':'।', '†':'्', 'Œ':'त्त्', 'œ':'त्र्' },
+};
+
+// Composite keystrokes and short-I/reph are visual-order encodings.
+const MULTI: Record<string, string> = {
+  'j|m':'क्र', 'cf]':'ओ', 'cf}':'औ', 'O{':'ई', 'P]':'ऐ', cf:'आ', pm:'ऊ', em:'झ',
+  km:'फ', qm:'क्र', Qm:'क्त', If:'क्ष', 'f]':'ो', 'f}':'ौ', 'c+':'अं',
+};
+const MULTI_KEYS = Object.keys(MULTI).sort((a,b) => b.length - a.length);
+const CONSONANT = '[\\u0915-\\u0939\\u0958-\\u095f]';
+const CLUSTER = `(?:${CONSONANT}्[\\u200c\\u200d]?)*${CONSONANT}`;
+const MARKS = '[\\u0900-\\u0903\\u093a-\\u094c\\u0951-\\u0957\\u0962\\u0963]*';
+const I_BEFORE_CLUSTER = new RegExp(`ि(${CLUSTER})`, 'gu');
+const REPH_AFTER_CLUSTER = new RegExp(`(${CLUSTER}${MARKS})\\uE000`, 'gu');
+const MARK_BEFORE_HALANT = new RegExp(`([ाीुूृेैोौंःँ]+)(्${CLUSTER})`, 'gu');
+const HALANT_BEFORE_MARK = new RegExp(`्([ाीुूृेैोौंःँ]+)(${CLUSTER})`, 'gu');
+const CP1252 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
+
+const decodeLegacyToken = (input: string, encoding: LegacyNepaliEncoding): string => {
+  // Preserve already-valid text, including quoted Unicode and join controls.
+  if (hasDevanagariUnicode(input)) return input;
+  const map = MAPS[encoding];
+  const token = input.replace(/[\u0080-\u009f]/gu, ch => CP1252[ch.charCodeAt(0) - 0x80]);
+  let result = '';
+  for (let i = 0; i < token.length;) {
+    const composite = MULTI_KEYS.find(key => token.startsWith(key, i));
+    if (composite) { result += MULTI[composite]; i += composite.length; continue; }
+    const ch = token[i++];
+    result += map[ch] ?? ch;
+  }
+  return result
+    .replace(/्ा/gu, '')
+    .replace(I_BEFORE_CLUSTER, '$1ि')
+    .replace(REPH_AFTER_CLUSTER, 'र्$1')
+    .replace(/\uE000/gu, 'र्')
+    .replace(MARK_BEFORE_HALANT, '$2$1')
+    .replace(HALANT_BEFORE_MARK, '्$2$1')
+    .replace(/([ंँ])([ािीुूृेैोौः]+)/gu, '$2$1')
+    .replace(/([ँंेैुू्])\1+/gu, '$1')
+    .replace(/ेा/gu, 'ाे').replace(/ैा/gu, 'ाै')
+    .replace(/अाे/gu, 'ओ').replace(/अाै/gu, 'औ').replace(/अा/gu, 'आ')
+    .replace(/एे/gu, 'ऐ').replace(/ाे/gu, 'ो').replace(/ाै/gu, 'ौ')
+    .normalize('NFC');
+};
+
+export const convertLegacyNepaliToUnicode = (text: string, encoding: LegacyNepaliEncoding): string => {
   if (!text) return text;
-  if (hasDevanagariUnicode(text)) return text;
-  if (options?.forceLegacy || looksLikeLegacyNepaliText(text)) {
-    return convertPreetiToUnicode(text);
-  }
+  return text.split(/(\s+)/u).map(token => !token || /^\s+$/u.test(token) ? token : decodeLegacyToken(token, encoding)).join('');
+};
+
+export const convertPreetiToUnicode = (text: string): string => convertLegacyNepaliToUnicode(text, 'preeti');
+
+/** Conservative fallback: ordinary accented Latin names/curly quotes alone
+ * must not cause English or other languages to be converted. */
+export const looksLikeLegacyNepaliText = (text: string): boolean => {
+  if (!text || hasDevanagariUnicode(text)) return false;
+  return /[A-Za-z][\]}{][A-Za-z]|[A-Za-z]f[\]}]|(?:^|\s)(?:cf[\]}]|O\{)(?=\s|$)/u.test(text)
+    || /[ª´§¨¬®²³µ¶·¸º»¼½¾¿÷][A-Za-z]|[A-Za-z][ª´§¨¬®²³µ¶·¸º»¼½¾¿÷]/u.test(text)
+    || /\b[a-z]+If[a-z]+\b|æ[A-Za-z][^\s]*Æ|…[A-Za-z][^\s]*Ú/u.test(text)
+    || (text.match(/\b[a-z]+(?:km|0f)[a-z]+\b/g) || []).length >= 2;
+};
+
+export const normalizeNepaliTextToUnicode = (text: string, options?: { forceLegacy?: boolean; encoding?: LegacyNepaliEncoding }): string => {
+  if (!text || hasDevanagariUnicode(text)) return text;
+  if (options?.forceLegacy || options?.encoding || looksLikeLegacyNepaliText(text)) return convertLegacyNepaliToUnicode(text, options?.encoding || 'preeti');
   return text;
 };

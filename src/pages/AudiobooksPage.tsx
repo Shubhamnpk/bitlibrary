@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Audiobook } from '@/types/index';
 import {
@@ -20,122 +20,160 @@ interface AudiobooksPageProps {
   onAudiobookClick: (audiobook: Audiobook) => void;
 }
 
-type CategoryRows = Record<string, Audiobook[]>;
-
 const AUDIOBOOK_ROW_LIMIT = 6;
 const AUDIOBOOK_CATEGORY_LIMIT = 6;
 const AUDIOBOOK_CATEGORY_BATCH_SIZE = 24;
 const AUDIOBOOK_CATEGORY_MAX_LIMIT = 120;
 const AUDIOBOOK_SEARCH_LIMIT = 6;
 
+interface ShelfDefinition {
+  id: string;
+  title: string;
+  description: string;
+  viewAllHref?: string;
+  load: (signal: AbortSignal, onProgress: (items: Audiobook[]) => void) => Promise<Audiobook[]>;
+}
+interface ShelfState {
+  items: Audiobook[];
+  loading: boolean;
+}
+const EMPTY_SHELF: ShelfState = { items: [], loading: true };
+const SHELVES: ShelfDefinition[] = [
+  {
+    id: 'popular', title: 'Popular listening',
+    description: 'Well-known classics and public-domain recordings people return to often.',
+    load: (signal, onProgress) => fetchPopularAudiobooks(AUDIOBOOK_ROW_LIMIT, signal, onProgress),
+  },
+  {
+    id: 'gutenberg', title: 'Project Gutenberg audio',
+    description: 'Public-domain Gutenberg audio books with direct MP3 and Ogg tracks.',
+    load: (signal) => fetchProjectGutenbergAudiobooks(AUDIOBOOK_ROW_LIMIT, '', signal),
+  },
+  {
+    id: 'archive', title: 'Internet Archive playable audio',
+    description: 'Archive audio records filtered to only items with playable MP3 or Ogg files.',
+    load: (signal) => fetchInternetArchiveAudiobooks(AUDIOBOOK_ROW_LIMIT, 'audio book', signal),
+  },
+  ...AUDIOBOOK_CATEGORIES.map((category): ShelfDefinition => ({
+    id: category.id, title: category.label, description: category.description,
+    viewAllHref: `/audiobooks/category/${category.id}`,
+    load: () => fetchAudiobooksByGenre(category.genre, AUDIOBOOK_ROW_LIMIT),
+  })),
+  {
+    id: 'yobook', title: 'YoBook education audio',
+    description: 'Fast local-service learning audio from the YoBook education catalog.',
+    load: (signal) => fetchYoBookAudiobooks(AUDIOBOOK_ROW_LIMIT, signal),
+  },
+];
+
 const AudiobooksPage: React.FC<AudiobooksPageProps> = ({ onAudiobookClick }) => {
   const { categoryId } = useParams();
   const selectedCategory = getAudiobookCategoryById(categoryId);
   const isCategoryPage = Boolean(categoryId);
-  const [yoBookAudiobooks, setYoBookAudiobooks] = useState<Audiobook[]>([]);
-  const [gutenbergAudiobooks, setGutenbergAudiobooks] = useState<Audiobook[]>([]);
-  const [archiveAudiobooks, setArchiveAudiobooks] = useState<Audiobook[]>([]);
-  const [featuredAudiobooks, setFeaturedAudiobooks] = useState<Audiobook[]>([]);
-  const [categoryRows, setCategoryRows] = useState<CategoryRows>({});
-  const [categoryAudiobooks, setCategoryAudiobooks] = useState<Audiobook[]>([]);
+  const [shelves, setShelves] = useState<Record<string, ShelfState>>({});
+  const shelfControllersRef = useRef(new Map<string, AbortController>());
+  const [categoryResult, setCategoryResult] = useState<{ id: string; items: Audiobook[]; loading: boolean }>({ id: '', items: [], loading: true });
+  const [categoryReload, setCategoryReload] = useState(0);
+  const categoryAudiobooks = categoryResult.id === selectedCategory?.id ? categoryResult.items : [];
+  const loading = categoryResult.id !== selectedCategory?.id || categoryResult.loading;
+  const categoryLoadingMore = loading && categoryAudiobooks.length > 0;
   const [query, setQuery] = useState('');
+  const [submittedQuery, setSubmittedQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Audiobook[]>([]);
-  const [loading, setLoading] = useState(true);
   const [searching, setSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
+  const searchControllerRef = useRef<AbortController | null>(null);
   const [categoryRequest, setCategoryRequest] = useState({ categoryId: '', limit: AUDIOBOOK_CATEGORY_LIMIT });
-  const [categoryLoadingMore, setCategoryLoadingMore] = useState(false);
   const currentCategoryLimit = selectedCategory && categoryRequest.categoryId === selectedCategory.id
     ? categoryRequest.limit
     : AUDIOBOOK_CATEGORY_LIMIT;
 
+  const loadShelf = useCallback((shelf: ShelfDefinition) => {
+    shelfControllersRef.current.get(shelf.id)?.abort();
+    const controller = new AbortController();
+    shelfControllersRef.current.set(shelf.id, controller);
+    const { signal } = controller;
+    setShelves((current) => ({ ...current, [shelf.id]: { items: current[shelf.id]?.items || [], loading: true } }));
+    void Promise.resolve().then(() => shelf.load(signal, (items) => {
+      if (!signal.aborted) setShelves((current) => ({ ...current, [shelf.id]: { items, loading: true } }));
+    })).then((items) => {
+      if (!signal.aborted) setShelves((current) => ({ ...current, [shelf.id]: { items, loading: false } }));
+    }).catch(() => {
+      if (!signal.aborted) setShelves((current) => ({
+        ...current, [shelf.id]: { items: current[shelf.id]?.items || [], loading: false },
+      }));
+    }).finally(() => {
+      if (shelfControllersRef.current.get(shelf.id) === controller) shelfControllersRef.current.delete(shelf.id);
+    });
+  }, []);
+
   useEffect(() => {
+    if (isCategoryPage) return;
+    // A slow archive, education provider or category must never block the
+    // first available shelf. Cached shelves are also displayed immediately.
+    SHELVES.forEach(loadShelf);
+    return () => {
+      shelfControllersRef.current.forEach((controller) => controller.abort());
+      shelfControllersRef.current.clear();
+    };
+  }, [isCategoryPage, loadShelf]);
+
+  useEffect(() => {
+    if (!selectedCategory) return;
     let active = true;
-    if (!selectedCategory || !categoryLoadingMore) setLoading(true);
+    setCategoryResult((current) => ({
+      id: selectedCategory.id, items: current.id === selectedCategory.id ? current.items : [], loading: true,
+    }));
+    void fetchAudiobooksByGenre(selectedCategory.genre, currentCategoryLimit)
+      .then((items) => {
+        if (active) setCategoryResult({ id: selectedCategory.id, items, loading: false });
+      })
+      .catch(() => {
+        if (active) setCategoryResult((current) => ({ ...current, loading: false }));
+      });
+    return () => { active = false; };
+  }, [selectedCategory, currentCategoryLimit, categoryReload]);
+
+  useEffect(() => {
     setSearchResults([]);
     setHasSearched(false);
-
-    if (selectedCategory) {
-      setYoBookAudiobooks([]);
-      setGutenbergAudiobooks([]);
-      setArchiveAudiobooks([]);
-      fetchAudiobooksByGenre(selectedCategory.genre, currentCategoryLimit)
-        .then((items) => {
-          if (active) setCategoryAudiobooks(items);
-        })
-        .finally(() => {
-          if (active) {
-            setLoading(false);
-            setCategoryLoadingMore(false);
-          }
-        });
-      return () => {
-        active = false;
-      };
-    }
-
-    Promise.allSettled([
-      fetchYoBookAudiobooks(AUDIOBOOK_ROW_LIMIT),
-      fetchProjectGutenbergAudiobooks(AUDIOBOOK_ROW_LIMIT),
-      fetchInternetArchiveAudiobooks(AUDIOBOOK_ROW_LIMIT),
-      fetchPopularAudiobooks(AUDIOBOOK_ROW_LIMIT),
-      ...AUDIOBOOK_CATEGORIES.map((category) => fetchAudiobooksByGenre(category.genre, AUDIOBOOK_ROW_LIMIT)),
-    ])
-      .then(([yoBookResult, gutenbergResult, archiveResult, featuredResult, ...rowResults]) => {
-        if (!active) return;
-        const yoBookItems = yoBookResult.status === 'fulfilled' ? yoBookResult.value : [];
-        const gutenbergItems = gutenbergResult.status === 'fulfilled' ? gutenbergResult.value : [];
-        const archiveItems = archiveResult.status === 'fulfilled' ? archiveResult.value : [];
-        const featuredItems = featuredResult.status === 'fulfilled' ? featuredResult.value : [];
-        setYoBookAudiobooks(yoBookItems);
-        setGutenbergAudiobooks(gutenbergItems);
-        setArchiveAudiobooks(archiveItems);
-        setFeaturedAudiobooks(featuredItems);
-        const nextRows = AUDIOBOOK_CATEGORIES.reduce<CategoryRows>((rows, category, index) => {
-          const result = rowResults[index];
-          rows[category.id] = result?.status === 'fulfilled' ? result.value : [];
-          return rows;
-        }, {});
-        setCategoryRows(nextRows);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [selectedCategory, currentCategoryLimit]);
+    setSearching(false);
+    return () => searchControllerRef.current?.abort();
+  }, [categoryId]);
 
   const handleLoadMoreCategoryAudiobooks = () => {
-    if (!selectedCategory) return;
-
-    setCategoryLoadingMore(true);
+    if (!selectedCategory || categoryLoadingMore) return;
     setCategoryRequest({
       categoryId: selectedCategory.id,
       limit: Math.min(currentCategoryLimit + AUDIOBOOK_CATEGORY_BATCH_SIZE, AUDIOBOOK_CATEGORY_MAX_LIMIT),
     });
   };
 
+  const clearSearch = () => {
+    searchControllerRef.current?.abort();
+    setSearchResults([]);
+    setHasSearched(false);
+    setSearching(false);
+  };
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
     const trimmed = query.trim();
-    if (!trimmed) {
-      setSearchResults([]);
-      setHasSearched(false);
-      return;
-    }
-
+    clearSearch();
+    if (!trimmed) return;
+    const controller = new AbortController();
+    searchControllerRef.current = controller;
+    setSubmittedQuery(trimmed);
     setSearching(true);
     setHasSearched(true);
-    searchAudiobooks(trimmed, AUDIOBOOK_SEARCH_LIMIT)
-      .then(setSearchResults)
-      .finally(() => setSearching(false));
+    void searchAudiobooks(trimmed, AUDIOBOOK_SEARCH_LIMIT, controller.signal)
+      .then((items) => { if (!controller.signal.aborted) setSearchResults(items); })
+      .catch(() => { if (!controller.signal.aborted) setSearchResults([]); })
+      .finally(() => { if (!controller.signal.aborted) setSearching(false); });
   };
 
-  const schemaItems = isCategoryPage
-    ? categoryAudiobooks
-    : [...yoBookAudiobooks, ...gutenbergAudiobooks, ...archiveAudiobooks, ...featuredAudiobooks, ...Object.values(categoryRows).flat()];
+  const schemaItems = useMemo(() => (
+    isCategoryPage ? (categoryResult.id === selectedCategory?.id ? categoryResult.items : []) : SHELVES.flatMap((shelf) => shelves[shelf.id]?.items || [])
+  ), [categoryResult, isCategoryPage, selectedCategory, shelves]);
   const schema = useMemo(
     () => createItemListSchema(
       schemaItems.slice(0, 24).map((item) => ({
@@ -200,13 +238,12 @@ const AudiobooksPage: React.FC<AudiobooksPageProps> = ({ onAudiobookClick }) => 
           <div className="mb-4 flex items-center justify-between gap-4 md:mb-5">
             <div>
               <p className="text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-bit-accent">Search results</p>
-              <h2 className="mt-2 text-2xl font-display font-bold text-bit-text">{query.trim()}</h2>
+              <h2 className="mt-2 text-2xl font-display font-bold text-bit-text">{submittedQuery}</h2>
             </div>
             <button
               type="button"
               onClick={() => {
-                setSearchResults([]);
-                setHasSearched(false);
+                clearSearch();
                 setQuery('');
               }}
               className="text-bit-muted transition-colors hover:text-bit-accent"
@@ -229,12 +266,16 @@ const AudiobooksPage: React.FC<AudiobooksPageProps> = ({ onAudiobookClick }) => 
 
       {isCategoryPage ? (
         <section>
-          {loading ? (
+          {!selectedCategory ? (
+            <div className="rounded-2xl border border-dashed border-bit-border bg-bit-panel/25 p-8 text-sm leading-7 text-bit-muted">
+              This audiobook category was not found.
+            </div>
+          ) : loading && categoryAudiobooks.length === 0 ? (
             <AudiobookSkeletonGrid count={8} />
-          ) : selectedCategory ? (
+          ) : categoryAudiobooks.length ? (
             <>
               <AudiobookGrid audiobooks={categoryAudiobooks} onAudiobookClick={onAudiobookClick} />
-              {currentCategoryLimit < AUDIOBOOK_CATEGORY_MAX_LIMIT && (
+              {(categoryLoadingMore || (categoryAudiobooks.length >= currentCategoryLimit && currentCategoryLimit < AUDIOBOOK_CATEGORY_MAX_LIMIT)) && (
                 <div className="mt-6 flex justify-center md:mt-10">
                   <button
                     type="button"
@@ -250,52 +291,29 @@ const AudiobooksPage: React.FC<AudiobooksPageProps> = ({ onAudiobookClick }) => 
             </>
           ) : (
             <div className="rounded-2xl border border-dashed border-bit-border bg-bit-panel/25 p-8 text-sm leading-7 text-bit-muted">
-              This audiobook category was not found.
+              No audiobooks are available in this category right now.
+              <button type="button" className="ml-3 font-semibold text-bit-accent" onClick={() => setCategoryReload((attempt) => attempt + 1)}>Try again</button>
             </div>
           )}
         </section>
       ) : (
         <section className="space-y-8 md:space-y-12">
           <CategoryQuickLinks />
-          <AudiobookShelf
-            title="Popular listening"
-            description="Well-known classics and public-domain recordings people return to often."
-            audiobooks={featuredAudiobooks}
-            loading={loading}
-            onAudiobookClick={onAudiobookClick}
-          />
-          <AudiobookShelf
-            title="Project Gutenberg audio"
-            description="Public-domain Gutenberg audio books with direct MP3 and Ogg tracks."
-            audiobooks={gutenbergAudiobooks}
-            loading={loading}
-            onAudiobookClick={onAudiobookClick}
-          />
-          <AudiobookShelf
-            title="Internet Archive playable audio"
-            description="Archive audio records filtered to only items with playable MP3 or Ogg files."
-            audiobooks={archiveAudiobooks}
-            loading={loading}
-            onAudiobookClick={onAudiobookClick}
-          />
-          {AUDIOBOOK_CATEGORIES.map((category) => (
-            <AudiobookShelf
-              key={category.id}
-              title={category.label}
-              description={category.description}
-              audiobooks={categoryRows[category.id] || []}
-              loading={loading}
-              viewAllHref={`/audiobooks/category/${category.id}`}
-              onAudiobookClick={onAudiobookClick}
-            />
-          ))}
-          <AudiobookShelf
-            title="YoBook education audio"
-            description="Fast local-service learning audio from the YoBook education catalog."
-            audiobooks={yoBookAudiobooks}
-            loading={loading}
-            onAudiobookClick={onAudiobookClick}
-          />
+          {SHELVES.map((shelf) => {
+            const state = shelves[shelf.id] || EMPTY_SHELF;
+            return (
+              <AudiobookShelf
+                key={shelf.id}
+                title={shelf.title}
+                description={shelf.description}
+                audiobooks={state.items}
+                loading={state.loading}
+                viewAllHref={shelf.viewAllHref}
+                onRetry={() => loadShelf(shelf)}
+                onAudiobookClick={onAudiobookClick}
+              />
+            );
+          })}
         </section>
       )}
     </div>
@@ -325,10 +343,11 @@ interface AudiobookShelfProps {
   audiobooks: Audiobook[];
   loading: boolean;
   viewAllHref?: string;
+  onRetry: () => void;
   onAudiobookClick: (audiobook: Audiobook) => void;
 }
 
-const AudiobookShelf: React.FC<AudiobookShelfProps> = ({ title, description, audiobooks, loading, viewAllHref, onAudiobookClick }) => (
+const AudiobookShelf: React.FC<AudiobookShelfProps> = ({ title, description, audiobooks, loading, viewAllHref, onRetry, onAudiobookClick }) => (
   <section>
     <div className="mb-4 flex items-center justify-between gap-3 md:mb-5 md:items-end md:gap-4">
       <div className="min-w-0 flex-1">
@@ -343,17 +362,18 @@ const AudiobookShelf: React.FC<AudiobookShelfProps> = ({ title, description, aud
       )}
     </div>
 
-    {loading ? (
-      <AudiobookSkeletonRow />
-    ) : audiobooks.length > 0 ? (
-      <div className="bit-card-grid">
+    {audiobooks.length > 0 ? (
+      <div className="bit-card-grid" aria-busy={loading}>
         {audiobooks.slice(0, AUDIOBOOK_ROW_LIMIT).map((audiobook) => (
           <AudiobookCard key={audiobook.id} audiobook={audiobook} onClick={onAudiobookClick} variant="compact" />
         ))}
       </div>
+    ) : loading ? (
+      <AudiobookSkeletonRow />
     ) : (
       <div className="rounded-2xl border border-dashed border-bit-border bg-bit-panel/25 p-6 text-sm leading-7 text-bit-muted">
-        This category is not available right now.
+        This shelf is not available right now.
+        <button type="button" className="ml-3 font-semibold text-bit-accent" onClick={onRetry}>Try again</button>
       </div>
     )}
   </section>

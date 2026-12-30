@@ -160,7 +160,7 @@ const Navbar: React.FC<NavbarProps> = ({
           </Link>
 
           {/* Desktop Search */}
-          <div ref={searchShellRef} className="hidden md:block flex-1 max-w-lg mx-8 relative">
+          <div ref={searchShellRef} className="hidden md:block flex-1 min-w-0 max-w-lg mx-3 lg:mx-6 relative">
             <form onSubmit={handleSearchSubmit} className="relative group flex items-center gap-2">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-bit-muted group-focus-within:text-bit-accent transition-colors" size={18} />
@@ -294,10 +294,11 @@ const Navbar: React.FC<NavbarProps> = ({
             )}
           </div>
 
-          <div className="hidden md:flex items-center gap-6 font-mono text-xs tracking-wider">
+          <div className="hidden md:flex items-center gap-3 lg:gap-5 font-mono text-xs tracking-wider">
             <Link to="/" className={`hover:text-bit-text transition-colors uppercase ${activeTab('/') ? 'text-bit-accent font-bold' : 'text-bit-muted'}`}>Home</Link>
             <Link to="/library" className={`hover:text-bit-text transition-colors uppercase ${activeTab('/library') ? 'text-bit-accent font-bold' : 'text-bit-muted'}`}>Library</Link>
             <Link to="/research" className={`hover:text-bit-text transition-colors uppercase ${activeTab('/research') ? 'text-bit-accent font-bold' : 'text-bit-muted'}`}>Research</Link>
+            <Link to="/papers" className={`hover:text-bit-text transition-colors uppercase ${activeTab('/papers') ? 'text-bit-accent font-bold' : 'text-bit-muted'}`}>Papers</Link>
             <Link to="/curriculum" className={`hover:text-bit-text transition-colors uppercase ${activeTab('/curriculum') ? 'text-bit-accent font-bold' : 'text-bit-muted'}`}>Curriculum</Link>
             <div ref={profileMenuRef} className="relative">
               <button
@@ -479,6 +480,18 @@ const Navbar: React.FC<NavbarProps> = ({
               >
                 <Microscope size={17} className="shrink-0" />
                 Research
+              </Link>
+              <Link
+                to="/papers"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
+                  activeTab('/papers')
+                    ? 'bg-bit-accent/10 text-bit-accent'
+                    : 'text-bit-muted hover:bg-bit-panel/40 hover:text-bit-text'
+                }`}
+              >
+                <FileText size={17} className="shrink-0" />
+                Papers
               </Link>
               <Link
                 to="/audiobooks"

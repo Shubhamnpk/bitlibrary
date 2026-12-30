@@ -1,13 +1,15 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import ReleaseMarkdown from '@/components/ReleaseMarkdown';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CheckCircle2, Headphones, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Github, RefreshCw, ExternalLink } from 'lucide-react';
 import Seo from '@/components/Seo';
+import { fetchGitHubReleases, GITHUB_RELEASES_PAGE, mergeReleaseHistory, readCachedGitHubReleases, type ReleaseNote } from '@/lib/github-releases';
 
 interface ReleasesPageProps {
   onBack: () => void;
 }
 
-const releaseNotes = [
+const localReleaseNotes: ReleaseNote[] = [
   {
     version: 'v0.6.0',
     title: 'Reading progress, cache system, and library UX',
@@ -96,33 +98,30 @@ const releaseNotes = [
   },
 ];
 
-const releaseStats = [
-  { label: 'Current build', value: 'v0.6.0-beta' },
-  { label: 'Major releases', value: releaseNotes.length.toString() },
-  { label: 'Primary focus', value: 'Reading Progress & Cache' },
-];
-
-const releaseHighlights = [
-  {
-    title: 'Reading progress tracking',
-    body: 'Books now show circular progress rings on cards and detail pages. Chapter-based (NCERT multi-PDF) and page-based (single PDF) progress are both tracked, stored, and displayed with percentages.',
-    icon: CheckCircle2,
-  },
-  {
-    title: 'My Library overhaul',
-    body: 'Continue Reading shows all recent books with drag-scroll. History tab includes progress indicators. Library tools are now a collapsible sidebar drawer. Cache management with per-category reporting and selective cleanup.',
-    icon: Sparkles,
-  },
-  {
-    title: 'SEO, blog & Gutenberg audio',
-    body: 'Sitemap generation, JSON-LD structured data, canonical URLs, and meta tags for search visibility. Blog engine with rich posts. Gutenberg audiobooks surfaced alongside classic texts.',
-    icon: Headphones,
-  },
-];
-
-const getReleaseAnchor = (version: string) => `release-${version.replace(/\./g, '-').replace(/^v/i, 'v')}`;
+const getReleaseAnchor = (version: string) => `release-${version.replace(/\./g, '-')}`;
 
 const ReleasesPage: React.FC<ReleasesPageProps> = ({ onBack }) => {
+  const [remote, setRemote] = useState<ReleaseNote[]>(readCachedGitHubReleases);
+  const [state, setState] = useState<'loading' | 'live' | 'fallback'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setState('loading');
+    void fetchGitHubReleases(controller.signal).then(releases => {
+      if (controller.signal.aborted) return;
+      setRemote(releases);
+      setState(releases.length ? 'live' : 'fallback');
+    }).catch(() => {
+      if (!controller.signal.aborted) setState('fallback');
+    });
+    return () => controller.abort();
+  }, [attempt]);
+  const releaseNotes = useMemo(() => mergeReleaseHistory(remote, localReleaseNotes), [remote]);
+  const releaseStats = [
+    { label: 'Latest release', value: remote[0]?.version || localReleaseNotes[0].version },
+    { label: 'Releases shown', value: String(releaseNotes.length) },
+    { label: 'Source', value: state === 'live' ? 'GitHub' : remote.length ? 'Cached releases' : 'Local history' },
+  ];
   return (
     <div className="animate-fade-in pb-24 pt-4 md:pt-6">
       <Seo
@@ -141,7 +140,7 @@ const ReleasesPage: React.FC<ReleasesPageProps> = ({ onBack }) => {
           Back
         </button>
 
-        <header className="relative mb-8 overflow-hidden rounded-[2rem] border border-bit-border bg-[linear-gradient(160deg,rgba(var(--bit-accent-rgb),0.1),rgba(var(--bit-panel),0.24)_42%,rgba(var(--bit-bg),0.02))] px-5 py-8 md:px-8 md:py-10">
+        <header className="relative mb-6 overflow-hidden rounded-[2rem] border border-bit-border bg-[linear-gradient(160deg,rgba(var(--bit-accent-rgb),0.1),rgba(var(--bit-panel),0.24)_42%,rgba(var(--bit-bg),0.02))] px-5 py-6 md:px-8 md:py-8">
           <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-bit-accent/45 to-transparent" />
           <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full border border-bit-accent/15" />
           <div className="pointer-events-none absolute -right-6 top-12 h-24 w-24 rounded-full border border-bit-border/80" />
@@ -149,11 +148,11 @@ const ReleasesPage: React.FC<ReleasesPageProps> = ({ onBack }) => {
           <div className="relative flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
             <div className="max-w-3xl">
               <p className="text-[10px] font-mono uppercase tracking-[0.24em] text-bit-accent">Release History</p>
-              <h1 className="mt-3 text-4xl font-display font-bold leading-tight text-bit-text md:text-6xl">
-                BitLibrary is getting sharper with every build.
+              <h1 className="mt-3 text-3xl font-display font-bold leading-tight text-bit-text md:text-5xl">
+                What’s new in BitLibrary?
               </h1>
-              <p className="mt-4 max-w-2xl text-sm leading-7 text-bit-muted md:text-base md:leading-8">
-                Follow the shipped work behind reading, listening, discovery, local library memory, and the small fixes that make the archive feel calmer to use.
+              <p className="mt-3 max-w-2xl text-sm leading-6 text-bit-muted md:text-base md:leading-8">
+                Explore release notes, new features and fixes, synced from GitHub with older local history preserved.
               </p>
             </div>
             <Link
@@ -165,47 +164,43 @@ const ReleasesPage: React.FC<ReleasesPageProps> = ({ onBack }) => {
             </Link>
           </div>
 
-          <dl className="relative mt-8 grid gap-3 sm:grid-cols-3">
+          <dl className="relative mt-5 grid grid-cols-3 gap-2 sm:gap-3">
             {releaseStats.map((stat) => (
-              <div key={stat.label} className="border border-bit-border bg-bit-panel/30 p-4">
-                <dt className="text-[9px] font-mono uppercase tracking-[0.2em] text-bit-muted">{stat.label}</dt>
-                <dd className="mt-2 text-2xl font-display font-bold text-bit-text">{stat.value}</dd>
+              <div key={stat.label} className="min-w-0 rounded-lg border border-bit-border bg-bit-panel/30 p-2.5 sm:p-4">
+                <dt className="text-[10px] font-medium text-bit-muted sm:text-xs">{stat.label}</dt>
+                <dd className="mt-1 break-words text-sm font-display font-bold text-bit-text sm:text-xl">{stat.value}</dd>
               </div>
             ))}
           </dl>
         </header>
 
         <main className="space-y-8">
-          <section className="grid gap-4 md:grid-cols-3">
-            {releaseHighlights.map((highlight) => {
-              const Icon = highlight.icon;
-
-              return (
-                <article key={highlight.title} className="rounded-xl border border-bit-border bg-bit-panel/25 p-5 transition-colors hover:border-bit-accent/20">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-bit-accent/10 bg-bit-accent/10 text-bit-accent">
-                    <Icon size={18} />
-                  </div>
-                  <h2 className="mt-5 text-lg font-display font-bold text-bit-text">{highlight.title}</h2>
-                  <p className="mt-3 text-sm leading-7 text-bit-muted">{highlight.body}</p>
-                </article>
-              );
-            })}
-          </section>
-
-          <div className="grid gap-8 lg:grid-cols-[1fr_18rem]">
-            <section className="space-y-4">
+          <nav aria-label="Jump to release" className="mb-5 flex gap-2 overflow-x-auto pb-1 lg:hidden">
+            {releaseNotes.map(release => <a key={release.version} href={`#${encodeURIComponent(getReleaseAnchor(release.version))}`} className="shrink-0 rounded-lg border border-bit-border px-3 py-2 text-xs text-bit-muted hover:border-bit-accent">{release.version}</a>)}
+          </nav>
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_16rem]">
+            <section className="min-w-0 space-y-4">
               <div className="flex items-center justify-between border-b border-bit-border pb-4">
                 <div>
                   <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-bit-accent">Version timeline</p>
                   <h2 className="mt-2 text-2xl font-display font-bold text-bit-text">Shipped changes</h2>
                 </div>
+                <div className="flex items-center gap-2">
+                  <a href={GITHUB_RELEASES_PAGE} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-xs font-semibold text-bit-muted hover:text-bit-accent"><Github size={16} /> GitHub</a>
+                  <button type="button" aria-label="Refresh releases" title="Refresh releases" disabled={state === 'loading'} onClick={() => setAttempt(value => value + 1)} className="rounded-lg border border-bit-border p-2 text-bit-muted hover:text-bit-accent disabled:opacity-50">
+                    <RefreshCw size={15} className={state === 'loading' ? 'animate-spin' : ''}/>
+                  </button>
+                </div>
               </div>
+              <p role="status" className="text-xs leading-5 text-bit-muted">
+                {state === 'loading' ? 'Checking GitHub for new releases…' : state === 'live' ? 'Synced from GitHub · older local history retained' : remote.length ? 'GitHub is unavailable · showing cached releases and local history' : 'GitHub releases unavailable · showing local release history'}
+              </p>
 
               {releaseNotes.map((release) => (
                 <article
                   id={getReleaseAnchor(release.version)}
                   key={release.version}
-                  className="relative scroll-mt-28 rounded-xl border border-bit-border bg-bit-panel/25 p-5 transition-colors hover:border-bit-accent/20 md:p-6"
+                  className="relative min-w-0 scroll-mt-28 rounded-xl border border-bit-border bg-bit-panel/25 p-5 transition-colors hover:border-bit-accent/20 md:p-6"
                 >
                   <div className="absolute left-0 top-6 h-8 w-1 bg-bit-accent" />
                   <div className="flex flex-col gap-3 pl-2 sm:flex-row sm:items-start sm:justify-between">
@@ -217,29 +212,37 @@ const ReleasesPage: React.FC<ReleasesPageProps> = ({ onBack }) => {
                         </span>
                       </div>
                       <h3 className="mt-2 text-xl font-display font-bold text-bit-text md:text-2xl">{release.title}</h3>
+                      {release.publishedAt && <p className="mt-2 text-xs text-bit-muted">{new Date(release.publishedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}</p>}
                     </div>
+                    {release.githubUrl ? <a href={release.githubUrl} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1.5 text-xs text-bit-accent hover:text-bit-text">View release <ExternalLink size={13}/></a> : <span className="shrink-0 text-[10px] text-bit-muted">Local history</span>}
                   </div>
+                  {release.githubUrl ? (
+                    <div className="mt-5 min-w-0 border-t border-bit-border pt-5">
+                      {release.markdown ? <ReleaseMarkdown markdown={release.markdown} version={release.version} anchor={getReleaseAnchor(release.version)}/> : <p className="text-sm text-bit-muted">View the release on GitHub for details.</p>}
+                    </div>
+                  ) : <>
                   <p className="mt-4 pl-2 text-sm leading-7 text-bit-muted">{release.summary}</p>
                   <ul className="mt-5 space-y-2 pl-2">
-                    {release.changes.map((change) => (
+                    {(release.changes || []).map((change) => (
                       <li key={change} className="flex gap-3 text-sm leading-6 text-bit-muted">
                         <CheckCircle2 size={14} className="mt-1 shrink-0 text-bit-accent" />
                         <span>{change}</span>
                       </li>
                     ))}
                   </ul>
+                  </>}
                 </article>
               ))}
             </section>
 
-            <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
+            <aside className="hidden space-y-4 lg:sticky lg:top-24 lg:block lg:self-start">
               <section className="rounded-xl border border-bit-border bg-bit-panel/25 p-5">
                 <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-bit-accent">Versions</p>
-                <div className="mt-4 grid gap-2">
+                <div className="mt-4 grid max-h-[65vh] gap-2 overflow-y-auto">
                   {releaseNotes.map((release) => (
                     <a
                       key={release.version}
-                      href={`#${getReleaseAnchor(release.version)}`}
+                      href={`#${encodeURIComponent(getReleaseAnchor(release.version))}`}
                       className="group flex items-center justify-between rounded-lg border border-bit-border bg-bit-panel/25 px-3 py-2 text-[10px] font-mono uppercase tracking-[0.16em] text-bit-muted transition-all hover:border-bit-accent/30 hover:text-bit-accent"
                     >
                       <span>{release.version}</span>

@@ -1,11 +1,14 @@
 import { Audiobook, AudiobookTrack, Author, Book } from '@/types/index';
 import { fetchBookById, fetchBooksFromYoBook, fetchYoBookBooksBySource, searchBooksInGutendex, searchYoBookBooks } from '@/services/bookService';
 import { readCacheEntry, writeCacheEntry } from '@/lib/storage-manager';
+import { withProviderDeadline } from '@/lib/provider-request';
 
 const LIBRIVOX_API_BASE = 'https://librivox.org/api/feed/audiobooks';
 const INTERNET_ARCHIVE_ADVANCED_SEARCH_BASE = 'https://archive.org/advancedsearch.php';
 const INTERNET_ARCHIVE_METADATA_BASE = 'https://archive.org/metadata';
 const CACHE_TTL = 6 * 60 * 60 * 1000;
+const AUDIO_PROVIDER_TIMEOUT_MS = 8_000;
+const AUDIO_METADATA_BATCH_SIZE = 4;
 const YOBOOK_AUDIO_ID_PREFIX = 'yobook-audio-';
 const GUTENBERG_AUDIO_ID_PREFIX = 'gutenberg-audio-';
 const INTERNET_ARCHIVE_AUDIO_ID_PREFIX = 'internet-archive-audio-';
@@ -178,7 +181,7 @@ const stripHtml = (value?: string) => {
     .trim();
 };
 
-const normalizeSearchText = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const normalizeSearchText = (value: string) => value.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 
 const toText = (value: unknown, fallback = ''): string => {
   if (Array.isArray(value)) return value.map((entry) => toText(entry)).filter(Boolean).join(', ') || fallback;
@@ -340,15 +343,19 @@ export const mapYoBookAudioToAudiobook = (book: Book): Audiobook | null => {
   };
 };
 
+const fetchAudioJson = <T>(url: string, signal?: AbortSignal) => withProviderDeadline(async (requestSignal) => {
+  const response = await fetch(url, { signal: requestSignal });
+  if (!response.ok) throw new Error(`Audio provider returned ${response.status}`);
+  return await response.json() as T;
+}, signal, AUDIO_PROVIDER_TIMEOUT_MS);
+
 const fetchProjectGutenbergAudioPayload = async (id: string, signal?: AbortSignal): Promise<ProjectGutenbergAudioPayload | null> => {
   const cacheKey = `project-gutenberg-audio-payload:${id}`;
   const cached = getCached<ProjectGutenbergAudioPayload>(cacheKey);
   if (cached) return cached;
 
   try {
-    const response = await fetch(`/api/gutenberg-audio?id=${encodeURIComponent(id)}`, { signal });
-    if (!response.ok) return null;
-    const payload = await response.json() as ProjectGutenbergAudioPayload;
+    const payload = await fetchAudioJson<ProjectGutenbergAudioPayload>(`/api/gutenberg-audio?id=${encodeURIComponent(id)}`, signal);
     if (!Array.isArray(payload.tracks) || payload.tracks.length === 0) return null;
     setCached(cacheKey, payload);
     return payload;
@@ -398,7 +405,7 @@ export const fetchProjectGutenbergAudiobooks = async (limit = 8, query = '', sig
   });
 
   if (normalizedQuery) {
-    const gutenbergMatches = await searchBooksInGutendex(query, signal).catch(() => []);
+    const gutenbergMatches = await withProviderDeadline((requestSignal) => searchBooksInGutendex(query, requestSignal), signal, AUDIO_PROVIDER_TIMEOUT_MS).catch(() => []);
     const dynamicSeeds = gutenbergMatches
       .filter((book) => book.gutenbergId)
       .map((book): ProjectGutenbergAudioSeed => ({
@@ -444,9 +451,7 @@ const fetchInternetArchiveMetadata = async (identifier: string, signal?: AbortSi
   if (cached) return cached;
 
   try {
-    const response = await fetch(`${INTERNET_ARCHIVE_METADATA_BASE}/${encodeURIComponent(identifier)}`, { signal });
-    if (!response.ok) return null;
-    const payload = await response.json() as InternetArchiveMetadataPayload;
+    const payload = await fetchAudioJson<InternetArchiveMetadataPayload>(`${INTERNET_ARCHIVE_METADATA_BASE}/${encodeURIComponent(identifier)}`, signal);
     setCached(cacheKey, payload);
     return payload;
   } catch {
@@ -525,19 +530,25 @@ export const fetchInternetArchiveAudiobooks = async (limit = 8, query = 'audio b
     ['identifier', 'title', 'creator', 'description', 'date', 'language', 'downloads'].forEach((field) => {
       params.append('fl[]', field);
     });
-    const response = await fetch(`${INTERNET_ARCHIVE_ADVANCED_SEARCH_BASE}?${params.toString()}`, { signal });
-    if (!response.ok) return [];
-    const data = await response.json();
-    const docs = (data.response?.docs || []) as InternetArchiveSearchDoc[];
-    const settled = await Promise.allSettled(docs.map(async (doc) => {
-      const metadata = await fetchInternetArchiveMetadata(doc.identifier, signal);
-      return metadata ? mapInternetArchiveAudioToAudiobook(doc, metadata) : null;
-    }));
-    const audiobooks = dedupeAudiobooks(settled.flatMap((result) => (
-      result.status === 'fulfilled' && result.value ? [result.value] : []
-    ))).slice(0, limit);
-
-    setCached(cacheKey, audiobooks);
+    const data = await fetchAudioJson<{ response?: { docs?: InternetArchiveSearchDoc[] } }>(
+      `${INTERNET_ARCHIVE_ADVANCED_SEARCH_BASE}?${params.toString()}`, signal,
+    );
+    const docs = data.response?.docs || [];
+    let audiobooks: Audiobook[] = [];
+    // Avoid fetching metadata for 18–20 items simultaneously when six are
+    // enough. Preserve provider order and stop once the shelf is full.
+    await withProviderDeadline(async (batchSignal) => {
+      for (let index = 0; index < docs.length && audiobooks.length < limit && !batchSignal.aborted; index += AUDIO_METADATA_BATCH_SIZE) {
+        const settled = await Promise.allSettled(docs.slice(index, index + AUDIO_METADATA_BATCH_SIZE).map(async (doc) => {
+          const metadata = await fetchInternetArchiveMetadata(doc.identifier, batchSignal);
+          return metadata ? mapInternetArchiveAudioToAudiobook(doc, metadata) : null;
+        }));
+        audiobooks = dedupeAudiobooks([...audiobooks, ...settled.flatMap((result) => (
+          result.status === 'fulfilled' && result.value ? [result.value] : []
+        ))]).slice(0, limit);
+      }
+    }, signal, AUDIO_PROVIDER_TIMEOUT_MS).catch(() => {});
+    if (audiobooks.length && !signal?.aborted) setCached(cacheKey, audiobooks);
     return audiobooks;
   } catch {
     return [];
@@ -545,7 +556,7 @@ export const fetchInternetArchiveAudiobooks = async (limit = 8, query = 'audio b
 };
 
 const searchYoBookAudiobooks = async (query: string, limit: number, signal?: AbortSignal): Promise<Audiobook[]> => {
-  const books = await searchYoBookBooks(query, signal);
+  const books = await withProviderDeadline((requestSignal) => searchYoBookBooks(query, requestSignal), signal, AUDIO_PROVIDER_TIMEOUT_MS);
   return books
     .filter(isYoBookAudioBook)
     .map(mapYoBookAudioToAudiobook)
@@ -558,17 +569,19 @@ export const fetchYoBookAudiobooks = async (limit = 12, signal?: AbortSignal): P
   const cached = getCached<Audiobook[]>(cacheKey);
   if (cached) return cached;
 
-  const sourceBooks = await fetchYoBookBooksBySource('cehrd-audio', limit, signal);
-  const books = sourceBooks.length > 0
-    ? sourceBooks
-    : (await fetchBooksFromYoBook(1, 'Audio Drama', signal)).books;
+  const books = await withProviderDeadline(async (requestSignal) => {
+    const sourceBooks = await fetchYoBookBooksBySource('cehrd-audio', limit, requestSignal);
+    return sourceBooks.length || requestSignal.aborted
+      ? sourceBooks
+      : (await fetchBooksFromYoBook(1, 'Audio Drama', requestSignal)).books;
+  }, signal, AUDIO_PROVIDER_TIMEOUT_MS).catch(() => []);
   const audiobooks = books
     .filter(isYoBookAudioBook)
     .map(mapYoBookAudioToAudiobook)
     .filter((audiobook): audiobook is Audiobook => Boolean(audiobook))
     .slice(0, limit);
 
-  setCached(cacheKey, audiobooks);
+  if (audiobooks.length) setCached(cacheKey, audiobooks);
   return audiobooks;
 };
 
@@ -598,22 +611,30 @@ const fetchJsonp = <T>(query: AudiobookQuery): Promise<T> => {
   return new Promise((resolve, reject) => {
     const callbackName = `__bitlibraryLibrivox${Date.now()}${Math.random().toString(36).slice(2)}`;
     const script = document.createElement('script');
+    let timer: number;
+    let settled = false;
     const cleanup = () => {
+      window.clearTimeout(timer);
       delete (window as any)[callbackName];
       script.remove();
     };
-
+    const fail = (message: string) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error(message));
+    };
     (window as any)[callbackName] = (data: T) => {
+      if (settled) return;
+      settled = true;
       cleanup();
       resolve(data);
     };
-
     script.src = buildUrl(query, 'jsonp', callbackName);
     script.async = true;
-    script.onerror = () => {
-      cleanup();
-      reject(new Error('LibriVox JSONP request failed.'));
-    };
+    script.onerror = () => fail('LibriVox JSONP request failed.');
+    script.onload = () => fail('LibriVox did not return catalog data.');
+    timer = window.setTimeout(() => fail('LibriVox request timed out.'), AUDIO_PROVIDER_TIMEOUT_MS);
     document.head.appendChild(script);
   });
 };
@@ -626,10 +647,11 @@ const requestAudiobooks = async (query: AudiobookQuery): Promise<any[]> => {
 
   const request = (async () => {
     const data = typeof window === 'undefined'
-      ? await fetch(buildUrl(query, 'json')).then((response) => response.json())
+      ? await fetchAudioJson<{ books?: any[] }>(buildUrl(query, 'json'))
       : await fetchJsonp<{ books?: any[] }>(query);
 
-    const books = data.books || [];
+    if (!Array.isArray(data?.books)) throw new Error('Invalid LibriVox catalog response.');
+    const books = data.books;
     setCached(cacheKey, books);
     return books;
   })();
@@ -655,53 +677,68 @@ export const fetchFeaturedAudiobooks = async (limit = 8): Promise<Audiobook[]> =
   const gutenbergAudiobooks = gutenbergResult.status === 'fulfilled' ? gutenbergResult.value : [];
   const audiobooks = interleaveAudiobooks(librivoxAudiobooks, gutenbergAudiobooks).slice(0, limit);
 
-  setCached(cacheKey, audiobooks);
+  if (audiobooks.length) setCached(cacheKey, audiobooks);
   return audiobooks;
 };
 
-export const fetchPopularAudiobooks = async (limit = 8): Promise<Audiobook[]> => {
-  const cacheKey = `popular-audiobooks:${limit}`;
+export const fetchPopularAudiobooks = async (
+  limit = 8,
+  signal?: AbortSignal,
+  onProgress?: (items: Audiobook[]) => void,
+): Promise<Audiobook[]> => {
+  const cacheKey = `popular-audiobooks-v2:${limit}`;
   const cached = getCached<Audiobook[]>(cacheKey);
   if (cached) return cached;
 
   const popularTitles = [
-    'Adventures of Sherlock Holmes',
-    'Pride and Prejudice',
-    'Alice in Wonderland',
-    'Frankenstein',
-    'Dracula',
-    'A Christmas Carol',
-    'Secret Garden',
-    'Moby Dick',
-    'Jane Eyre',
-    'Treasure Island',
+    'Adventures of Sherlock Holmes', 'Pride and Prejudice', 'Alice in Wonderland',
+    'Frankenstein', 'Dracula', 'A Christmas Carol', 'Secret Garden', 'Moby Dick',
+    'Jane Eyre', 'Treasure Island',
   ];
-
-  const results = await Promise.allSettled(
-    popularTitles.map((title) => requestAudiobooks({ title, limit: 3, offset: 0, extended: true }))
-  );
-  const audiobooks = results
-    .flatMap((result) => result.status === 'fulfilled' ? result.value : [])
-    .map(mapAudiobook)
-    .filter((audiobook, index, list) => list.findIndex((entry) => entry.id === audiobook.id) === index)
-    .slice(0, limit);
-
-  setCached(cacheKey, audiobooks);
+  const results: Audiobook[][] = [];
+  const currentItems = () => dedupeAudiobooks(results.flat()).slice(0, limit);
+  let index = 0;
+  while (index < popularTitles.length && currentItems().length < limit && !signal?.aborted) {
+    const batchSize = Math.min(AUDIO_METADATA_BATCH_SIZE, limit - currentItems().length);
+    await Promise.allSettled(popularTitles.slice(index, index + batchSize).map(async (title, batchIndex) => {
+      const raw = await requestAudiobooks({ title, limit: 1, offset: 0, extended: true });
+      results[index + batchIndex] = raw.map(mapAudiobook);
+      if (!signal?.aborted && currentItems().length) onProgress?.(currentItems());
+    }));
+    index += batchSize;
+  }
+  const audiobooks = currentItems();
+  if (audiobooks.length && !signal?.aborted) setCached(cacheKey, audiobooks);
   return audiobooks;
+};
+
+// All category shelves share the same catalog pages. Map them once per
+// cache period rather than converting the same 150 books five times.
+const mappedCatalogCache = new Map<number, { data: Audiobook[]; timestamp: number }>();
+const mappedCatalogRequests = new Map<number, Promise<Audiobook[]>>();
+const fetchMappedCatalog = async (offset: number): Promise<Audiobook[]> => {
+  const cached = mappedCatalogCache.get(offset);
+  if (cached && Date.now() - cached.timestamp <= CACHE_TTL) return cached.data;
+  const pending = mappedCatalogRequests.get(offset);
+  if (pending) return pending;
+  const request = (async () => {
+    const results = await Promise.allSettled([offset, offset + 50, offset + 100].map((pageOffset) => (
+      requestAudiobooks({ limit: 50, offset: pageOffset, extended: true })
+    )));
+    const books = results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
+    const mapped = dedupeAudiobooks(books.filter((item) => item?.id != null).map(mapAudiobook));
+    if (mapped.length) mappedCatalogCache.set(offset, { data: mapped, timestamp: Date.now() });
+    return mapped;
+  })();
+  mappedCatalogRequests.set(offset, request);
+  try { return await request; }
+  finally { mappedCatalogRequests.delete(offset); }
 };
 
 export const fetchAudiobooksByGenre = async (genre: string, limit = 8, offset = 0): Promise<Audiobook[]> => {
   const category = AUDIOBOOK_CATEGORIES.find((item) => item.genre === genre || item.label === genre || item.id === genre.toLowerCase());
   const terms = (category?.matchTerms || [genre]).map(normalizeSearchText).filter(Boolean);
-  const pageOffsets = [offset, offset + 50, offset + 100];
-  const results = await Promise.allSettled(pageOffsets.map((pageOffset) => (
-    requestAudiobooks({ limit: 50, offset: pageOffset, extended: true })
-  )));
-  const books = results.flatMap((result) => result.status === 'fulfilled' ? result.value : []);
-  const deduped = books.filter((item, index, list) => (
-    list.findIndex((entry) => String(entry.id) === String(item.id)) === index
-  ));
-  const mapped = deduped.map(mapAudiobook);
+  const mapped = await fetchMappedCatalog(offset);
   const matched = mapped.filter((audiobook) => {
     const haystack = normalizeSearchText([
       audiobook.title,
@@ -711,17 +748,18 @@ export const fetchAudiobooksByGenre = async (genre: string, limit = 8, offset = 
     return terms.some((term) => haystack.includes(term));
   });
 
-  return (matched.length ? matched : mapped).slice(0, limit);
+  return matched.slice(0, limit);
 };
 
-export const searchAudiobooks = async (query: string, limit = 12): Promise<Audiobook[]> => {
+export const searchAudiobooks = async (query: string, limit = 12, signal?: AbortSignal): Promise<Audiobook[]> => {
   const trimmed = query.trim();
   if (!trimmed) return fetchFeaturedAudiobooks(limit);
+  if (!normalizeSearchText(trimmed)) return [];
 
   const [yoBookResult, gutenbergResult, archiveResult, ...fallbackResults] = await Promise.allSettled([
-    searchYoBookAudiobooks(trimmed, limit),
-    fetchProjectGutenbergAudiobooks(limit, trimmed),
-    fetchInternetArchiveAudiobooks(Math.min(4, limit), trimmed),
+    searchYoBookAudiobooks(trimmed, limit, signal),
+    fetchProjectGutenbergAudiobooks(limit, trimmed, signal),
+    fetchInternetArchiveAudiobooks(Math.min(4, limit), trimmed, signal),
     ...[0, 50, 100, 150].map((pageOffset) => (
       requestAudiobooks({ limit: 50, offset: pageOffset, extended: true })
     )),

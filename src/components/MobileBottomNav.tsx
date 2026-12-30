@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bookmark, Library, Search, User } from 'lucide-react';
+import { Bookmark, FileText, Library, Search, User } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 
 interface MobileBottomNavProps {
@@ -16,6 +16,12 @@ const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ hidden }) => {
       href: '/library',
       icon: Library,
       active: /^\/(?:library|books|browse|curriculum)(?:\/|$)/.test(location.pathname),
+    },
+    {
+      label: 'Papers',
+      href: '/papers',
+      icon: FileText,
+      active: location.pathname === '/papers',
     },
     {
       label: 'Search',
@@ -39,7 +45,7 @@ const MobileBottomNav: React.FC<MobileBottomNavProps> = ({ hidden }) => {
 
   return (
     <nav className="fixed inset-x-3 bottom-3 z-[850] md:hidden" aria-label="Mobile primary navigation">
-      <div className="grid grid-cols-4 gap-1 rounded-xl border border-bit-border bg-bit-bg p-1 shadow-2xl shadow-black/30">
+      <div className="grid grid-cols-5 gap-1 rounded-xl border border-bit-border bg-bit-bg p-1 shadow-2xl shadow-black/30">
         {navItems.map((item) => {
           const Icon = item.icon;
           return (

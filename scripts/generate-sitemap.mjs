@@ -29,6 +29,7 @@ const PAGES = [
   { path: '/roadmap', priority: '0.6', freq: 'monthly' },
   { path: '/dictionary', priority: '0.7', freq: 'monthly' },
   { path: '/sources', priority: '0.7', freq: 'monthly' },
+  { path: '/papers', priority: '0.85', freq: 'daily' },
   { path: '/research', priority: '0.7', freq: 'weekly' },
   { path: '/blog', priority: '0.8', freq: 'weekly' },
 ];

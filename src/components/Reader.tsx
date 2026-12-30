@@ -3,7 +3,7 @@ import { Book, ChapterAudio, ResourceLink } from '@/types/index';
 import { streamBookChapter } from '@/services/geminiService';
 import { ArrowLeft, BookOpen, Bookmark, BookmarkCheck, BookOpenText, Check, ChevronDown, ChevronUp, Copy, ExternalLink, ChevronLeft, ChevronRight, Highlighter, Loader2, Maximize2, X, Minimize2, Palette, PanelRight, RotateCw, Search, Trash2, Type, Zap, GripVertical, Headphones, Play, Pause, Volume2, PictureInPicture } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
-import PDFFlipBook, { type PdfBackgroundPresetId, type PdfHighlightColorId, type PdfSearchResults, type PdfStudyAction, type PdfStudySnapshot, type PdfTableOfContentsSnapshot } from './PDFFlipBook';
+import type { PdfBackgroundPresetId, PdfHighlightColorId, PdfSearchResults, PdfStudyAction, PdfStudySnapshot, PdfTableOfContentsSnapshot } from './PDFFlipBook';
 import AppSelect from './AppSelect';
 import DownloadSplitButton from './DownloadSplitButton';
 import { getPdfProxyUrl, getReaderProxyUrl } from '@/lib/pdf';
@@ -19,6 +19,8 @@ import { readReaderEntry, writeReaderEntry } from '@/lib/storage-manager';
 import { applyReaderSearch, setReaderSearchActiveMark, splitReaderSearchSnippet, unwrapReaderSearchMatches } from '@/lib/reader-search';
 import { fetchDictionaryEntries, getDictionaryLanguageForQuery, normalizeDictionaryQuery, type DictionaryEntry } from '@/services/dictionaryLookupService';
 import { normalizeNepaliTextToUnicode } from '@/lib/nepali-unicode';
+
+const PDFFlipBook = React.lazy(() => import('./PDFFlipBook'));
 
 interface ReaderProps {
   book: Book;
@@ -2834,6 +2836,7 @@ const Reader: React.FC<ReaderProps> = ({ book, onClose, isMinimized = false, onT
           </div>
         )}
         {isExternal && isPdfReader && !isDownloadOnly ? (
+          <React.Suspense fallback={<div className="flex h-full w-full items-center justify-center gap-3 text-bit-muted" role="status"><Loader2 size={24} className="animate-spin text-bit-accent" /> Loading PDF reader…</div>}>
           <PDFFlipBook
             pdfUrl={readerUrl}
             title={book.title}
@@ -2856,6 +2859,7 @@ const Reader: React.FC<ReaderProps> = ({ book, onClose, isMinimized = false, onT
             onLookupWord={lookupSelectedWord}
             controlsCompact={false}
           />
+          </React.Suspense>
         ) : isExternal && canEmbedReaderUrl && !isDownloadOnly ? (
           <div className="w-full h-full bg-white relative shadow-2xl border-x border-bit-border overflow-hidden">
             {iframeLoading && (

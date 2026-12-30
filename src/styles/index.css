@@ -537,3 +537,55 @@
   user-select: none;
 }
 
+/* Release notes have document semantics, not the marketing blog's flex lists.
+ * All rules are scoped so the PDF/HTML reader and blog keep their typography. */
+.release-markdown {
+  @apply min-w-0 max-w-none text-sm leading-7 text-bit-muted sm:text-[15px];
+  overflow-wrap: anywhere;
+}
+.release-markdown > :first-child { margin-top: 0; }
+.release-markdown > :last-child { margin-bottom: 0; }
+.release-markdown p { margin: .65rem 0; }
+.release-markdown :is(h1,h2,h3,h4,h5,h6) {
+  @apply font-display font-bold text-bit-text;
+  line-height: 1.35;
+  margin: 1.6rem 0 .65rem;
+  scroll-margin-top: 7rem;
+}
+.release-markdown h1 { font-size: 1.5rem; }
+.release-markdown h2 { font-size: 1.25rem; padding-bottom: .45rem; border-bottom: 1px solid rgb(var(--bit-border)); }
+.release-markdown h3 { font-size: 1.08rem; }
+.release-markdown :is(h4,h5,h6) { font-size: 1rem; }
+.release-markdown strong { @apply font-semibold text-bit-text; }
+.release-markdown em { font-style: italic; }
+.release-markdown del { text-decoration: line-through; opacity: .75; }
+.release-markdown a { @apply text-bit-accent underline underline-offset-4; text-decoration-thickness: 1px; }
+.release-markdown a:hover { @apply text-bit-text; }
+.release-markdown :is(ul,ol) { padding-left: 1.5rem; margin: .65rem 0 1rem; }
+.release-markdown ul { list-style: disc outside; }
+.release-markdown ul ul { list-style: circle outside; }
+.release-markdown ul ul ul { list-style: square outside; }
+.release-markdown ol { list-style: decimal outside; }
+.release-markdown li { display: list-item; margin: .3rem 0; padding-left: .15rem; }
+.release-markdown li::marker { color: rgb(var(--bit-muted)); }
+.release-markdown li > p { margin: .3rem 0; }
+.release-markdown li > :is(ul,ol) { margin: .25rem 0 .4rem; }
+.release-markdown .task-list-item { list-style: none; }
+.release-markdown .task-list-item input { margin-right: .4rem; accent-color: rgb(var(--bit-accent)); }
+.release-markdown blockquote { @apply rounded-r-lg border-l-2 border-bit-accent/60 bg-bit-panel/60 px-4 py-2; margin: 1rem 0; }
+.release-markdown hr { border: 0; border-top: 1px solid rgb(var(--bit-border)); margin: 1.4rem 0; }
+.release-markdown code { @apply rounded border border-bit-border bg-bit-bg px-1.5 py-0.5 font-mono text-xs text-bit-text; }
+.release-code-shell { @apply my-4 min-w-0 overflow-hidden rounded-lg border border-bit-border bg-bit-bg; }
+.release-code-toolbar { @apply flex items-center justify-between border-b border-bit-border px-3 py-2 text-xs text-bit-muted; }
+.release-code-toolbar button { @apply inline-flex items-center gap-1.5 rounded px-2 py-1 hover:bg-bit-panel hover:text-bit-text; }
+.release-markdown pre { @apply max-w-full overflow-x-auto p-4 text-xs leading-6; white-space: pre; overflow-wrap: normal; }
+.release-markdown pre code { border: 0; padding: 0; background: none; color: inherit; white-space: pre; }
+.release-table-scroll { @apply my-4 max-w-full overflow-x-auto rounded-lg border border-bit-border; }
+.release-markdown table { @apply w-full border-collapse text-sm; min-width: max-content; }
+.release-markdown th { @apply bg-bit-panel px-3 py-2 text-left font-semibold text-bit-text; }
+.release-markdown td { @apply border-t border-bit-border px-3 py-2 align-top; max-width: 24rem; }
+.release-markdown tr:nth-child(even) td { background: rgb(var(--bit-panel) / .45); }
+.release-markdown .release-image-link { display: inline-block; max-width: 100%; vertical-align: middle; }
+.release-markdown img { @apply max-w-full rounded-md; height: auto; max-height: 30rem; object-fit: contain; }
+.release-image-placeholder { @apply inline-flex max-w-full items-center gap-1.5 rounded border border-bit-border px-2 py-1 text-xs; }
+.release-image-placeholder a { @apply inline-flex items-center gap-1; }
