@@ -848,7 +848,10 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
   }, [computeSearchHighlight, textLayerGeneration]);
 
   useEffect(() => {
-    if (annotationTool !== 'erase') setEraserPoint(null);
+    if (annotationTool !== 'erase') {
+      eraserDragPointerRef.current = null;
+      setEraserPoint(null);
+    }
   }, [annotationTool]);
 
   const handleTextPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -969,6 +972,7 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
   };
 
   const handleAnnotationLayerPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!event.isPrimary || event.button !== 0) return;
     if (annotationTool === 'select') {
       onSelectAnnotation(null);
       return;
@@ -979,8 +983,10 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
 
     if (annotationTool === 'erase' && event.isPrimary) {
       event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
       eraserDragPointerRef.current = event.pointerId;
       setEraserPoint(point);
+      eraseAtPoint(point);
       return;
     }
 
@@ -1000,7 +1006,9 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
 
   const handleAnnotationLayerPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (annotationTool === 'erase') {
-      setEraserPoint(getAnnotationPoint(event));
+      const point = getAnnotationPoint(event);
+      setEraserPoint(point);
+      if (point && eraserDragPointerRef.current === event.pointerId) eraseAtPoint(point);
     }
 
     const draft = inkDraftRef.current;
@@ -1022,7 +1030,7 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
     if (!draft || draft.pointerId !== event.pointerId) return;
     inkDraftRef.current = null;
     setDraftInkPoints([]);
-    if (draft.points.length > 1) onAddInkAnnotation(pageNumber, draft.points);
+    if (event.type !== 'pointercancel' && draft.points.length > 1) onAddInkAnnotation(pageNumber, draft.points);
   };
 
   const eraseAnnotation = (annotationId: string) => {
@@ -1041,6 +1049,7 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
   };
 
   const handleAnnotationPointerDown = (event: React.PointerEvent<HTMLElement>, annotation: PdfAnnotation) => {
+    if (!event.isPrimary || event.button !== 0) return;
     event.stopPropagation();
 
     if (annotationTool === 'erase') {
@@ -1064,9 +1073,7 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
     }
   };
 
-  const eraseTextHighlight = (event: React.PointerEvent<HTMLElement>, highlightId: string) => {
-    event.preventDefault();
-    event.stopPropagation();
+  const eraseTextHighlight = (highlightId: string) => {
     if (erasedItemIdsRef.current.has(`highlight:${highlightId}`)) return;
     erasedItemIdsRef.current.add(`highlight:${highlightId}`);
     setErasingHighlightIds((current) => new Set(current).add(highlightId));
@@ -1081,19 +1088,37 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
     }, 170);
   };
 
-  const eraseAnnotationWhileDragging = (event: React.PointerEvent<HTMLElement>, annotationId: string) => {
-    if (annotationTool !== 'erase') return;
-    if (eraserDragPointerRef.current !== null || event.buttons === 1) {
-      event.preventDefault();
-      event.stopPropagation();
-      eraseAnnotation(annotationId);
+  // Hit-test actual marks in screen space, independent of zoom and pointer type.
+  const eraseAtPoint = (point: { x: number; y: number }) => {
+    const bounds = contentRef.current?.getBoundingClientRect();
+    if (!bounds || !bounds.width || !bounds.height) return;
+    const sx = bounds.width / 100;
+    const sy = bounds.height / 100;
+    const radius = 7;
+    const hitsRect = (rect: { x: number; y: number; width: number; height: number }) => {
+      const dx = Math.max(rect.x - point.x, 0, point.x - rect.x - rect.width) * sx;
+      const dy = Math.max(rect.y - point.y, 0, point.y - rect.y - rect.height) * sy;
+      return Math.hypot(dx, dy) <= radius;
+    };
+    for (const annotation of annotations) {
+      if (annotation.type === 'text') {
+        if (hitsRect(annotation)) eraseAnnotation(annotation.id);
+        continue;
+      }
+      const hit = annotation.points.some((end, i) => {
+        const start = annotation.points[Math.max(0, i - 1)];
+        const dx = (end.x - start.x) * sx;
+        const dy = (end.y - start.y) * sy;
+        const px = (point.x - start.x) * sx;
+        const py = (point.y - start.y) * sy;
+        const lengthSquared = dx * dx + dy * dy;
+        const t = lengthSquared ? Math.max(0, Math.min(1, (px * dx + py * dy) / lengthSquared)) : 0;
+        return Math.hypot(px - dx * t, py - dy * t) <= radius + annotation.strokeWidth / 2;
+      });
+      if (hit) eraseAnnotation(annotation.id);
     }
-  };
-
-  const eraseHighlightWhileDragging = (event: React.PointerEvent<HTMLElement>, highlightId: string) => {
-    if (annotationTool !== 'erase') return;
-    if (eraserDragPointerRef.current !== null || event.buttons === 1) {
-      eraseTextHighlight(event, highlightId);
+    for (const highlight of textHighlights) {
+      if (highlight.rects.some(hitsRect)) eraseTextHighlight(highlight.id);
     }
   };
 
@@ -1231,9 +1256,10 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
             )}
             <div
               className="absolute inset-0 z-[6]"
+              data-pdf-annotation-layer
               style={{
                 pointerEvents: (annotationTool === 'highlight' || annotationTool === 'pan') ? 'none' : 'auto',
-                touchAction: annotationTool === 'pen' ? 'none' : 'manipulation',
+                touchAction: annotationTool === 'pen' || annotationTool === 'erase' ? 'none' : 'manipulation',
               }}
               onPointerDown={handleAnnotationLayerPointerDown}
               onPointerMove={handleAnnotationLayerPointerMove}
@@ -1259,27 +1285,6 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
                   <span className="absolute -bottom-1 left-3 h-1 w-6 rounded-full bg-red-300/40 blur-[1px]" />
                 </div>
               )}
-              {annotationTool === 'erase' && textHighlights.map((highlight) => (
-                <div key={`${highlight.id}-erase-hit`} className="absolute inset-0 z-[7]">
-                  {highlight.rects.map((rect, index) => (
-                    <button
-                      key={`${highlight.id}-erase-hit-${index}`}
-                      type="button"
-                      onPointerDown={(event) => eraseTextHighlight(event, highlight.id)}
-                      onPointerEnter={(event) => eraseHighlightWhileDragging(event, highlight.id)}
-                      onPointerMove={(event) => eraseHighlightWhileDragging(event, highlight.id)}
-                      className={`absolute cursor-none rounded-[4px] border border-transparent transition-all duration-150 hover:border-red-300 hover:bg-red-500/20 hover:shadow-[0_0_18px_rgba(248,113,113,0.3)] ${erasingHighlightIds.has(highlight.id) ? 'scale-95 border-red-300 bg-red-500/25 opacity-0' : ''}`}
-                      style={{
-                        left: `${rect.x}%`,
-                        top: `${rect.y}%`,
-                        width: `${rect.width}%`,
-                        height: `${rect.height}%`,
-                      }}
-                      aria-label="Erase text highlight"
-                    />
-                  ))}
-                </div>
-              ))}
               <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                 {annotations.filter((annotation): annotation is PdfInkAnnotation => annotation.type === 'ink').map((annotation) => (
                   <path
@@ -1317,15 +1322,12 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
                     type="button"
                     data-pdf-annotation
                     onPointerDown={(event) => handleAnnotationPointerDown(event, annotation)}
-                    onPointerEnter={(event) => eraseAnnotationWhileDragging(event, annotation.id)}
-                    onPointerMove={(event) => {
-                      eraseAnnotationWhileDragging(event, annotation.id);
-                      handleAnnotationPointerMove(event);
-                    }}
+                    onPointerMove={handleAnnotationPointerMove}
                     onPointerUp={finishAnnotationDrag}
                     onPointerCancel={finishAnnotationDrag}
                     className={`absolute rounded-md border transition-all duration-150 ${selectedAnnotationId === annotation.id ? 'border-bit-accent bg-bit-accent/10' : 'border-transparent'} ${annotationTool === 'erase' ? 'cursor-none hover:border-red-300 hover:bg-red-500/20 hover:shadow-[0_0_18px_rgba(248,113,113,0.28)]' : 'cursor-move'} ${erasingAnnotationIds.has(annotation.id) ? 'scale-95 border-red-300 bg-red-500/25 opacity-0' : ''}`}
                     style={{
+                      pointerEvents: annotationTool === 'select' ? 'auto' : 'none',
                       left: `${Math.max(0, minX - 2)}%`,
                       top: `${Math.max(0, minY - 2)}%`,
                       width: `${Math.min(100 - Math.max(0, minX - 2), Math.max(3, maxX - minX + 4))}%`,
@@ -1356,11 +1358,7 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
                   value={annotation.text}
                   placeholder="Type note"
                   onPointerDown={(event) => handleAnnotationPointerDown(event, annotation)}
-                  onPointerEnter={(event) => eraseAnnotationWhileDragging(event, annotation.id)}
-                  onPointerMove={(event) => {
-                    eraseAnnotationWhileDragging(event, annotation.id);
-                    handleAnnotationPointerMove(event);
-                  }}
+                  onPointerMove={handleAnnotationPointerMove}
                   onPointerUp={finishAnnotationDrag}
                   onPointerCancel={finishAnnotationDrag}
                   onChange={(event) => onUpdateTextAnnotation(annotation.id, event.currentTarget.value)}
@@ -1368,6 +1366,7 @@ const PDFPageCanvas: React.FC<PDFPageCanvasProps> = ({ document, pageNumber, sho
                   readOnly={annotationTool === 'erase'}
                   className={`absolute resize-none rounded-md border bg-white/85 px-2 py-1 leading-snug text-zinc-950 shadow-sm outline-none backdrop-blur-sm transition-all duration-150 placeholder:text-zinc-500/70 ${selectedAnnotationId === annotation.id ? 'border-bit-accent ring-2 ring-bit-accent/25' : 'border-zinc-900/15 hover:border-bit-accent/40'} ${annotationTool === 'erase' ? 'cursor-none hover:border-red-300 hover:bg-red-50 hover:shadow-[0_0_18px_rgba(248,113,113,0.35)]' : ''} ${annotationTool === 'select' ? 'cursor-move' : ''} ${erasingAnnotationIds.has(annotation.id) ? 'scale-95 border-red-300 bg-red-50 opacity-0 blur-[1px]' : ''}`}
                   style={{
+                    pointerEvents: annotationTool === 'text' || annotationTool === 'select' ? 'auto' : 'none',
                     left: `${annotation.x}%`,
                     top: `${annotation.y}%`,
                     width: `${annotation.width}%`,
@@ -3211,6 +3210,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
 
       const isTextLayerTarget = Boolean(target?.closest('.bit-pdf-text-layer'));
       const isAnnotationTarget = Boolean(target?.closest('[data-pdf-annotation]'));
+      const isAnnotationLayerTarget = Boolean(target?.closest('[data-pdf-annotation-layer]'));
 
       // Right-drag always grabs and moves the zoomed page, so the left
       // button is free for text selection and the active annotation tool.
@@ -3220,7 +3220,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
         spacePanHeld
         || annotationTool === 'pan'
         || (annotationTool === 'select' && !isAnnotationTarget)
-        || (annotationTool !== 'highlight' && !isTextLayerTarget && !isAnnotationTarget)
+        || (annotationTool !== 'highlight' && !isTextLayerTarget && !isAnnotationTarget && !isAnnotationLayerTarget)
       ));
     };
 
@@ -3401,7 +3401,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
 
         <div
           aria-hidden="true"
-          className="absolute bottom-5 left-4 z-10 h-24 w-24 cursor-pointer md:left-10 md:h-32 md:w-32"
+          className={`absolute bottom-5 left-4 z-10 h-24 w-24 cursor-pointer md:left-10 md:h-32 md:w-32 ${annotationTool === 'pan' || annotationTool === 'highlight' ? '' : 'pointer-events-none'}`}
           onClick={goPrevious}
           onPointerEnter={(event) => {
             if (event.pointerType !== 'touch' && currentPage > 1) peelCorner('bl');
@@ -3532,7 +3532,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
 
         <div
           aria-hidden="true"
-          className="absolute bottom-5 right-4 z-10 h-24 w-24 cursor-pointer md:right-10 md:h-32 md:w-32"
+          className={`absolute bottom-5 right-4 z-10 h-24 w-24 cursor-pointer md:right-10 md:h-32 md:w-32 ${annotationTool === 'pan' || annotationTool === 'highlight' ? '' : 'pointer-events-none'}`}
           onClick={goNext}
           onPointerEnter={(event) => {
             if (event.pointerType !== 'touch' && currentPage < pageCount) peelCorner('br');
@@ -3910,7 +3910,7 @@ const PDFFlipBookDocument: React.FC<PDFFlipBookProps> = ({
           <button
             type="button"
             onClick={() => {
-              setStudyPanelOpen((open) => annotationTool === 'highlight' ? !open : true);
+              setStudyPanelOpen((open) => !open);
               setAnnotationTool('highlight');
             }}
             className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-all ${studyPanelOpen ? 'border-yellow-300 bg-yellow-300 text-zinc-950' : 'border-bit-border bg-bit-bg/60 text-bit-muted hover:border-yellow-300/40 hover:text-yellow-200'}`}
